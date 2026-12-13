@@ -12,7 +12,7 @@ If a task seems to need a later-version feature, stop and ask me.
 ## Environment
 - Windows 11, PowerShell in the VS Code terminal. Give PowerShell commands, never bash.
 - Python 3.12 managed by uv. Run code with `uv run ...`, add packages with `uv add ...`. Never use pip.
-- PostgreSQL 19 installed locally (SPEC says 16; 19 is what is installed and is correct).
+- PostgreSQL 19 installed locally (matches SPEC).
 - Use `pathlib` for all file paths.
 
 ## About me
@@ -32,4 +32,4 @@ If a task seems to need a later-version feature, stop and ask me.
 - Do not run `git commit` or `git push`. I commit myself.
 
 ## Progress
-- v0: in progress
+- v0: skeleton done (commit 9118cee). Next: config.py, database, seed data, help docs.
