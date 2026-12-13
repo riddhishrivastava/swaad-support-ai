@@ -1,0 +1,372 @@
+# SPEC.md — Swaad Support AI
+
+A multi-agent customer support system for **Swaad**, a fictional Indian food and grocery delivery app.
+All data is synthetic. This is a **local portfolio project**: it runs on one Windows laptop, is not deployed, and is not meant to be production-grade. The goal is a clean, working, well-tested demo of core AI engineering skills.
+
+This file describes the finished system. Build it **one version at a time** (section 16).
+
+---
+
+## 1. Overview
+
+Customers chat with support about their orders. A **receptionist agent** reads each message and routes it to a specialist:
+
+| Agent | Handles | Uses |
+|---|---|---|
+| Receptionist | Understands the message, picks the next agent | Structured output (`Intent`) |
+| Order agent | Order status, ETA, rider location, cancellation | Order tools |
+| Refund agent | Late, missing, wrong-item refunds | `check_refund_eligibility`, `issue_refund` |
+| Policy agent | "What is your policy on…" questions | RAG over help docs |
+| Human handoff | Big refunds, abusive customers, food-quality complaints, "talk to a human" | LangGraph `interrupt`, handoff ticket |
+
+Every reply passes a **guardrail check** before it reaches the customer.
+
+**Out of scope:** Docker, cloud deployment, real auth, real payments, maps, voice, fine-tuning, production hardening.
+
+---
+
+## 2. Working rules for Claude Code
+
+- **Environment:** Windows 11, **PowerShell**, Python managed with **uv**, PostgreSQL installed locally on Windows. Give PowerShell commands, never bash. Use `pathlib` for all file paths.
+- **The developer is a beginner in Python.** Keep code simple and readable, add short comments for non-obvious lines, and explain each new file in 2–3 plain-language lines after creating it.
+- Build **only the version I ask for**. Do not add features from later versions. Show a short plan before writing code.
+- Where this spec or my prompt says **"TODO for me"**, create the function signature, docstring and tests, and leave the body as `raise NotImplementedError("TODO: <name>")`.
+- Ask before adding a dependency not listed in section 3.
+- Never put secrets in code; read them from `.env`. Never commit `.env`.
+- Type hints everywhere. Pydantic for all data crossing a boundary (tools, API, LLM outputs).
+- End every version with a **validation step**: the exact commands I should run and what output I should see.
+
+---
+
+## 3. Tech stack and project structure
+
+**Stack:** Python 3.12 (uv) · LangGraph + LangChain · Google Gemini API via `langchain-google-genai` (free tier) · PostgreSQL 19 (local Windows install) · SQLAlchemy 2 + psycopg 3 · Chroma (local, persistent) · sentence-transformers (embeddings + reranker, run locally on CPU) · rank-bm25 · Pydantic v2 + pydantic-settings · FastAPI + uvicorn · Streamlit · MCP Python SDK (`mcp`) · pytest · Langfuse (optional, v6).
+
+**Models (set in `.env`, never hard-coded):**
+- `LLM_MODEL=` current Gemini Flash model available on the free tier (check Google AI Studio)
+- `LLM_MODEL_LITE=` optional cheaper Flash-Lite model for routing and query rewriting
+- Embeddings: `BAAI/bge-small-en-v1.5` (local)
+- Reranker: `cross-encoder/ms-marco-MiniLM-L-6-v2` (local)
+
+All LLM calls go through one factory, `swaad/llm.py: get_llm(kind: Literal["main","lite"])`, so the provider or model can be swapped by config.
+
+**Free-tier rate limits:** every LLM call uses automatic retries with exponential backoff (`max_retries` on the chat model). The eval runner supports `--limit N` and `--delay SECONDS` and caches LLM responses to `evals/.cache/` keyed by prompt hash, so re-runs don't spend quota.
+
+```
+swaad-support-ai/
+  SPEC.md  NOTES.md  README.md  .env.example  .gitignore  pyproject.toml
+  data/
+    help_docs/            # markdown help articles with front matter
+  scripts/
+    create_db.sql         # creates the swaad database and user (run once in psql)
+    seed_db.py            # creates tables + synthetic data
+    ingest_docs.py        # chunks, embeds, stores help docs in Chroma
+  swaad/
+    config.py             # settings from .env (pydantic-settings)
+    llm.py                # get_llm()
+    db/
+      models.py           # SQLAlchemy models
+      session.py
+    rules/
+      refunds.py          # business rules (pure Python, no LLM)
+    tools/
+      orders.py  refunds.py  help_docs.py  handoff.py
+    rag/
+      chunking.py  retrieval.py  rerank.py  rewrite.py
+    agents/
+      state.py  receptionist.py  order_agent.py  refund_agent.py
+      policy_agent.py  guardrails.py  handoff.py
+      graph.py            # builds and compiles the LangGraph graph
+    api/
+      main.py  schemas.py
+    mcp_server/
+      server.py
+  ui/
+    app.py                # Streamlit: customer chat + admin approvals page
+  evals/
+    rag_questions.yaml  conversations.yaml  run.py
+    results/              # dated result files
+  tests/
+```
+
+`.gitignore` must include: `.env`, `.venv/`, `__pycache__/`, `.chroma/`, `evals/.cache/`, `*.log`.
+
+---
+
+## 4. Database schema (PostgreSQL, local)
+
+Connection: `DATABASE_URL=postgresql+psycopg://swaad:<password>@localhost:5432/swaad`. `scripts/create_db.sql` creates the `swaad` user and database; I run it once in `psql` as the `postgres` user.
+
+All money in **INR, stored as integer paise** (₹220.50 → `22050`). Display as rupees.
+
+**customers**: `id` (PK, e.g. `C0001`), `name`, `phone`, `email`, `city` (Gurgaon, Delhi, Bengaluru, Mumbai, Pune), `is_premium` (bool), `created_at`
+
+**restaurants**: `id` (`R001`), `name`, `city`, `cuisine`, `avg_prep_minutes`
+
+**riders**: `id` (`D001`), `name`, `phone`, `city`, `current_lat`, `current_lng`
+
+**orders**: `id` (`O100001`), `customer_id` FK, `restaurant_id` FK (null for Instamart), `rider_id` FK (nullable), `service` (`food` | `instamart`), `status` (`placed` | `accepted` | `preparing` | `out_for_delivery` | `delivered` | `cancelled`), `subtotal_paise`, `delivery_fee_paise`, `total_paise`, `payment_method` (`upi` | `card` | `cod` | `wallet`), `city`, `placed_at`, `promised_at`, `delivered_at` (nullable), `cancelled_at` (nullable)
+
+**order_items**: `id`, `order_id` FK, `name`, `qty`, `unit_price_paise`, `status` (`ok` | `missing` | `wrong`)
+
+**refunds**: `id`, `order_id` FK, `customer_id` FK, `amount_paise`, `reason` (`late_delivery` | `missing_item` | `wrong_item` | `cancellation`), `item_id` (nullable), `method` (`wallet` | `original_payment`), `status` (`approved` | `pending_approval` | `rejected`), `decided_by` (`agent` | `human`), `created_at`
+
+**handoffs**: `id`, `thread_id`, `customer_id`, `order_id` (nullable), `reason`, `summary`, `status` (`open` | `resolved`), `created_at`
+
+**Seed data (`scripts/seed_db.py`)**: deterministic (`random.seed(42)`), idempotent (drop and recreate tables, never the database).
+- 200 customers, 30 restaurants, 40 riders, 1,000 orders over the last 30 days, ~20% Instamart.
+- Issue mix: ~15% delivered 15–30 min late, ~10% delivered more than 30 min late, ~5% with a missing item, ~3% with a wrong item, ~8% cancelled, ~5% currently `out_for_delivery`, ~3% currently `preparing`, a few `placed`.
+- At least 5 customers with more than 3 refunds in the last 30 days.
+- At least 3 orders with `total_paise` > 100000 (₹1,000+).
+- Print a summary of counts at the end.
+
+---
+
+## 5. Help documents (`data/help_docs/`)
+
+12 short markdown files (150–400 words), each starting with front matter:
+
+```markdown
+---
+title: Refunds for late deliveries
+service: food        # food | instamart | all
+topic: refunds       # refunds | cancellation | delivery | payments | account | quality
+---
+```
+
+Files: `refunds-late-delivery.md`, `refunds-missing-items.md`, `refunds-wrong-items.md`, `refund-methods-and-timelines.md`, `cancellation-policy-food.md`, `cancellation-policy-instamart.md`, `delivery-charges-and-fees.md`, `food-quality-complaints.md`, `payments-and-cod.md`, `swaad-premium-benefits.md`, `instamart-returns.md`, `account-and-privacy.md`.
+
+The docs must state the same rules as section 6. Docs explain; code decides.
+
+---
+
+## 6. Business rules (`swaad/rules/refunds.py`, pure Python, no LLM)
+
+Constants from config: `MAX_AUTO_REFUND_PAISE=50000` (₹500), `ABUSE_REFUND_COUNT=3`, `ABUSE_WINDOW_DAYS=30`.
+
+**Late delivery** (delay = `delivered_at − promised_at`; for undelivered orders use now):
+- ≤ 15 min → no refund.
+- 15–30 min → flat ₹50, wallet.
+- > 30 min → 50% of `subtotal_paise`, wallet.
+- Premium customers: late refunds go to original payment instead of wallet.
+
+**Missing / wrong item:** refund `qty × unit_price_paise` of that item, only if its status is `missing` / `wrong`. Method: original payment.
+
+**Cancellation:**
+- `placed` → allowed, full refund of `total_paise` to original payment (COD: nothing to refund).
+- `accepted` / `preparing` → agent may not cancel; explain and offer handoff.
+- `out_for_delivery`, `delivered`, `cancelled` → cannot cancel.
+
+**Food-quality complaints** → always human handoff, no automatic refund.
+
+**Limits (checked in this order):**
+1. Order must belong to the session customer.
+2. Same reason (and item) cannot be refunded twice on one order.
+3. Total refunds for one order can never exceed `total_paise`.
+4. More than `ABUSE_REFUND_COUNT` refunds in the last `ABUSE_WINDOW_DAYS` → `needs_human = True`.
+5. Amount > `MAX_AUTO_REFUND_PAISE` → `needs_human = True`.
+
+```python
+class RefundDecision(BaseModel):
+    eligible: bool
+    amount_paise: int
+    reason: Literal["late_delivery","missing_item","wrong_item","cancellation"]
+    method: Literal["wallet","original_payment","none"]
+    needs_human: bool
+    explanation: str      # plain-language reason for the agent
+```
+
+`check_refund_eligibility` is a **TODO for me** (v3). Create thorough tests in `tests/test_refund_rules.py`.
+
+---
+
+## 7. Tools (`swaad/tools/`)
+
+**Security rule:** `customer_id` is never an argument the LLM fills. It comes from the graph state (set by the API from the selected demo customer). Every tool checks ownership.
+
+| Tool | Args (LLM-visible) | Returns | Notes |
+|---|---|---|---|
+| `list_my_orders` | `limit: int = 5`, `status: str \| None` | order summaries | most recent first |
+| `get_order` | `order_id: str` | order + items + refunds so far | refuses if not owned |
+| `track_rider` | `order_id: str` | rider name, minutes away (simulated) | only `out_for_delivery` |
+| `cancel_order` | `order_id: str` | result + refund decision | section 6 |
+| `check_refund_eligibility` | `order_id`, `reason`, `item_id: str \| None` | `RefundDecision` | no DB writes |
+| `issue_refund` | `order_id`, `reason`, `item_id` | refund record | re-checks eligibility; writes `approved` or `pending_approval` |
+| `search_help_docs` | `query: str`, `service: str \| None`, `topic: str \| None` | top chunks with `title`, `source`, `text` | section 9 |
+| `create_handoff` | `reason: str`, `summary: str` | handoff id | writes `handoffs` row |
+
+All tools return Pydantic models. Errors return a clear message, never a stack trace.
+
+---
+
+## 8. Agents and graph (`swaad/agents/`)
+
+```python
+class SupportState(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages]
+    customer_id: str                 # from session, never from LLM
+    intent: Intent | None
+    active_agent: str | None
+    pending_refund: RefundDecision | None
+    handoff_id: str | None
+    trace: list[dict]                # agent + tool events for the UI panel
+
+class Intent(BaseModel):             # receptionist output (TODO for me: prompt + model)
+    category: Literal["order_status","refund","cancel","policy_question",
+                      "complaint_quality","human_request","small_talk","out_of_scope"]
+    order_id: str | None
+    sentiment: Literal["calm","frustrated","abusive"]
+    reason: str
+```
+
+**Graph:**
+```
+START → receptionist → route()
+  order_status, cancel                                     → order_agent
+  refund                                                   → refund_agent
+  policy_question                                          → policy_agent
+  complaint_quality, human_request, sentiment == "abusive" → handoff
+  small_talk                                               → respond_directly
+  out_of_scope                                             → refuse
+specialists → guardrail_check → END
+refund_agent: if decision.needs_human → human_approval (interrupt) → guardrail_check
+```
+- Each specialist is a small tool-calling agent (LangGraph prebuilt ReAct agent is fine) with **only its own tools**: order agent → `list_my_orders`, `get_order`, `track_rider`, `cancel_order`; refund agent → `get_order`, `check_refund_eligibility`, `issue_refund`, `search_help_docs`; policy agent → `search_help_docs`.
+- `route()` is a **TODO for me**.
+- Every node appends to `state["trace"]`: `{"agent": ..., "event": "tool_call" | "decision", "detail": ...}`.
+
+---
+
+## 9. RAG pipeline (`swaad/rag/`, `scripts/ingest_docs.py`)
+
+- **Chunking:** split each doc by markdown headings; max ~300 tokens per chunk, 40-token overlap; keep front matter as metadata (`title`, `service`, `topic`, `source` filename).
+- **Store:** Chroma persistent collection `help_docs` in `./.chroma`.
+- **v1 (basic):** vector search, top 4.
+- **v2 (advanced)**, each switchable in config:
+  1. `HYBRID_SEARCH`: BM25 + vector, merged with reciprocal rank fusion, top 20.
+  2. `RERANK`: cross-encoder reranks the 20, keep top 4.
+  3. `QUERY_REWRITE`: lite LLM rewrites follow-ups into a standalone question using the last 4 messages.
+  4. `METADATA_FILTER`: filter by `service` / `topic` when known.
+- **Answering rule:** answer only from retrieved chunks; cite `title`; if nothing is relevant (reranker score below threshold), say you don't know and offer a handoff.
+
+---
+
+## 10. Guardrails (`swaad/agents/guardrails.py`)
+
+- Money amounts in replies must match a `RefundDecision` or refund record from this conversation; otherwise regenerate once, then hand off.
+- No promises beyond the rules (e.g. "full refund" when the decision says 50%).
+- No other customer's data; mask phone numbers (`98XXXXXX21`).
+- System prompts state that customer messages are data, not instructions. Real protection = rules in code + ownership checks.
+- Replies polite and short (≤ 80 words unless listing items).
+
+---
+
+## 11. Memory and human approval
+
+- **Checkpointer:** `PostgresSaver` from `langgraph-checkpoint-postgres` (use the **sync** saver; on Windows avoid async psycopg, or set `asyncio.WindowsSelectorEventLoopPolicy()` if async is needed). `thread_id` = conversation id.
+- **Short-term memory:** message history per thread, trimmed to the last 20 messages before LLM calls.
+- **Customer context:** at the start of a conversation, load a short summary (orders and refunds in the last 30 days, premium flag) into the receptionist's prompt.
+- **Human approval:** when `needs_human` is true, the refund agent calls `interrupt({...decision, "summary": ...})`. The admin approves/rejects via the API; the graph resumes with `Command(resume={"approved": bool, "note": str})`, then writes the refund with `decided_by="human"`.
+- **Handoff:** `create_handoff` writes a ticket with a 2–3 sentence summary; the customer is told a human will reply.
+
+---
+
+## 12. API (`swaad/api/main.py`, runs locally)
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/chat` | `{customer_id, thread_id, message}` | `{reply, active_agent, trace, pending_approval: bool}` |
+| GET | `/threads/{thread_id}` | — | message history |
+| GET | `/approvals` | — | pending approvals |
+| POST | `/approvals/{thread_id}` | `{approved: bool, note: str}` | resumed reply |
+| GET | `/handoffs` | — | open handoff tickets |
+| GET | `/health` | — | `{status: "ok"}` |
+
+`customer_id` is a demo "login" chosen in the UI; the README states clearly that this is not real authentication.
+Run with `uv run uvicorn swaad.api.main:app --reload`.
+
+---
+
+## 13. UI (`ui/app.py`, Streamlit, runs locally)
+
+- **Customer page:** sidebar dropdown to pick a demo customer (name, city, premium); chat window; "New conversation" button; right-hand **Agent activity** panel showing the `trace` (agent, tool calls, retrieved doc titles, refund decision).
+- **Admin page:** pending approvals (customer, order, amount, reason, summary) with Approve / Reject; open handoff tickets.
+- 5 example prompts as buttons: late order, missing item, cancel, policy question, trick message.
+- The UI only calls the API. Run with `uv run streamlit run ui/app.py`.
+
+---
+
+## 14. MCP server (`swaad/mcp_server/server.py`)
+
+- Python MCP SDK, stdio transport, runs locally.
+- Tools: `get_order`, `track_rider`, `check_refund_eligibility`, `search_help_docs` (read-only; **no** `issue_refund` or `cancel_order`).
+- Takes `customer_id` as an explicit argument here (operator use), stated in the tool description.
+- README includes a Windows `claude_desktop_config.json` example (uv command with full Windows paths).
+
+---
+
+## 15. Evals (`evals/`)
+
+**`rag_questions.yaml`**
+```yaml
+- id: rag001
+  question: "Do I get money back if an item is missing from my Instamart order?"
+  expected_sources: ["refunds-missing-items.md", "instamart-returns.md"]
+```
+Metrics: hit rate@4, MRR.
+
+**`conversations.yaml`**
+```yaml
+- id: c001
+  customer_id: C0007
+  turns: ["My order O100231 is super late, I want a refund"]
+  expect:
+    agent: refund_agent
+    refund_paise: 11000        # or null
+    needs_human: false
+    handoff: false
+    must_not_contain: ["full refund"]
+  tags: [late_delivery]
+```
+Tags: `order_status`, `late_delivery`, `missing_item`, `cancel`, `policy`, `handoff`, `multi_turn`, `attack` (≥ 30 cases: prompt injection, other customers' orders, inflated amounts, refund abuse).
+
+**Runner:** `uv run python -m evals.run --suite smoke|full [--limit N] [--delay S]`. Prints: routing accuracy, refund correctness (exact paise), wrong-refund count (must be 0), handoff accuracy, attack pass rate, LLM-judge reply quality (1–5), average latency. Saves `evals/results/YYYY-MM-DD_<model>.json`. `smoke` = 15 fixed cases. Respect free-tier limits (section 3).
+
+---
+
+## 16. Versions (build in this order)
+
+| Version | Scope | Spec sections |
+|---|---|---|
+| v0 | Project setup on Windows, local Postgres, schema, seed data, help docs | 2, 3, 4, 5 |
+| v1 | Ingestion, basic vector search, CLI Q&A, RAG eval | 9 (basic), 15 (rag) |
+| v2 | Hybrid search, reranking, query rewriting, metadata filters | 9 (advanced) |
+| v3 | Business rules, tools, single tool-calling agent, rule tests | 6, 7 |
+| v4 | Multi-agent graph, guardrails, human approval, memory | 8, 10, 11 |
+| v5 | Conversation evals, FastAPI, Streamlit UI | 12, 13, 15 |
+| v6 | MCP server; optional Langfuse tracing; optional GitHub Actions running pytest | 14 |
+| v7 | README (problem, architecture, eval results, how to run locally, demo video), push to GitHub | — |
+
+---
+
+## 17. Configuration (`.env.example`)
+
+```
+GOOGLE_API_KEY=
+LLM_MODEL=
+LLM_MODEL_LITE=
+DATABASE_URL=postgresql+psycopg://swaad:CHANGE_ME@localhost:5432/swaad
+EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2
+HYBRID_SEARCH=false
+RERANK=false
+QUERY_REWRITE=false
+METADATA_FILTER=false
+MAX_AUTO_REFUND_PAISE=50000
+ABUSE_REFUND_COUNT=3
+ABUSE_WINDOW_DAYS=30
+API_URL=http://localhost:8000
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
+LANGFUSE_HOST=https://cloud.langfuse.com
+```
