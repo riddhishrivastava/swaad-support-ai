@@ -1,0 +1,26 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Project root = folder above swaad/ (config.py -> swaad -> project root)
+PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
+ENV_FILE: Path = PROJECT_ROOT / ".env"
+
+
+class Settings(BaseSettings):
+    """App settings, read from environment variables and the .env file."""
+
+    model_config = SettingsConfigDict(
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
+        extra="ignore",  # other .env keys (later versions) are ignored, not errors
+    )
+
+    database_url: str  # read from DATABASE_URL (names are case-insensitive)
+
+
+@lru_cache  # first call builds Settings, later calls return the same object
+def get_settings() -> Settings:
+    """Return the shared Settings object."""
+    return Settings()
