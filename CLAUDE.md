@@ -32,4 +32,4 @@ If a task seems to need a later-version feature, stop and ask me.
 - Do not run `git commit` or `git push`. I commit myself.
 
 ## Progress
-- v0: skeleton done (commit 9118cee). Next: config.py, database, seed data, help docs.
+- v0: skeleton, config, database, models, seed data done. Next: the 12 help docs.
