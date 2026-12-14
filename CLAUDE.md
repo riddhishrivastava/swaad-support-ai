@@ -1,13 +1,19 @@
 # Swaad Support AI — rules for Claude Code
 
 ## What this is
-Local portfolio project: multi-agent customer support for a fictional food delivery app.
-Full spec: `SPEC.md`. Read the sections named in my prompt before planning.
+Local portfolio project: a multi-agent customer support system for "Swaad", a fictional Indian food and grocery delivery app. All data is synthetic.
+Full spec: `SPEC.md` (single source of truth). Session log: `NOTES.md`.
+
+## Big picture (details in SPEC.md)
+- A receptionist agent routes each customer message to a specialist: order agent, refund agent, policy agent (RAG over help docs) or human handoff. Every reply passes a guardrail check.
+- Core principle: the LLM decides WHICH rule applies; Python code decides the amounts (SPEC section 6). The customer id comes from the session, never from the LLM.
+- Versions v0-v7 are built in order (SPEC section 16). Each session builds one feature, named like `v1-1-ingest`.
 
 ## Current version
-**v0 — Setup: project skeleton, local Postgres, schema, seed data, help docs (SPEC sections 2–5).**
-Build ONLY this version. No code or files for later versions (no RAG, agents, tools, API, UI).
+**v1 — RAG basics: ingestion, basic vector search, CLI Q&A, RAG eval (SPEC section 9 "basic", section 15 "rag").**
+Build ONLY this version. No hybrid search, reranking, query rewriting or metadata filters (v2); no business rules, tools or agents (v3+); no API or UI.
 If a task seems to need a later-version feature, stop and ask me.
+v0 is done (see NOTES.md).
 
 ## Environment
 - Windows 11, PowerShell in the VS Code terminal. Give PowerShell commands, never bash.
