@@ -1,19 +1,22 @@
 # Swaad Support AI — rules for Claude Code
 
 ## What this is
-Local portfolio project: a multi-agent customer support system for "Swaad", a fictional Indian food and grocery delivery app. All data is synthetic.
+Swaad Support AI is a multi-agent customer support system for "Swaad", a fictional Indian food and grocery delivery app.
+It is a local portfolio project that runs on one Windows laptop. All data is synthetic.
 Full spec: `SPEC.md` (single source of truth). Session log: `NOTES.md`.
 
 ## Big picture (details in SPEC.md)
 - A receptionist agent routes each customer message to a specialist: order agent, refund agent, policy agent (RAG over help docs) or human handoff. Every reply passes a guardrail check.
-- Core principle: the LLM decides WHICH rule applies; Python code decides the amounts (SPEC section 6). The customer id comes from the session, never from the LLM.
+- The LLM picks which rule applies; code decides the amount (SPEC section 6).
+- `customer_id` comes from the session, never from the LLM.
+- Docs explain, code decides: the help docs state the same rules as the code.
+- Money is integer paise, never float.
 - Versions v0-v7 are built in order (SPEC section 16). Each session builds one feature, named like `v1-1-ingest`.
 
 ## Current version
 **v1 — RAG basics: ingestion, basic vector search, CLI Q&A, RAG eval (SPEC section 9 "basic", section 15 "rag").**
 Build ONLY this version. No hybrid search, reranking, query rewriting or metadata filters (v2); no business rules, tools or agents (v3+); no API or UI.
 If a task seems to need a later-version feature, stop and ask me.
-v0 is done (see NOTES.md).
 
 ## Environment
 - Windows 11, PowerShell in the VS Code terminal. Give PowerShell commands, never bash.
@@ -35,7 +38,8 @@ v0 is done (see NOTES.md).
 - Type hints everywhere. Pydantic for all data crossing a boundary.
 - Money is integer paise, never float.
 - End every version with a validation step: exact PowerShell commands and the expected output.
+- At the end of each session, update NOTES.md, flow.md and bugs.md.
 - Do not run `git commit` or `git push`. I commit myself.
 
 ## Progress
-- v0: skeleton, config, database, models, seed data done. Next: the 12 help docs.
+- v0 complete (tag v0). Next: v1.
