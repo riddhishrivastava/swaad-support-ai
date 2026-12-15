@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     )
 
     database_url: str  # read from DATABASE_URL (names are case-insensitive)
+    embedding_model: str = "BAAI/bge-small-en-v1.5"  # EMBEDDING_MODEL in .env overrides
 
 
 @lru_cache  # first call builds Settings, later calls return the same object

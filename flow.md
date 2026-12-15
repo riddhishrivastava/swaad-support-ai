@@ -36,7 +36,21 @@ Run with `uv run python -m scripts.seed_db`.
 11. `save()` opens a session and inserts parents first (customers, restaurants, riders), then orders with their items, then refunds. It commits once.
 12. `print_summary()` reads the counts back from the database and prints them.
 
-## 4. Tests
+## 4. Ingest help docs (`scripts/ingest_docs.py`)
+
+Run with `uv run python -m scripts.ingest_docs`.
+
+1. `main()` gets settings (flow 1). `embedding_model` defaults to `BAAI/bge-small-en-v1.5`, or comes from `EMBEDDING_MODEL` in `.env`.
+2. `load_chunks()` reads every `data/help_docs/*.md` file as UTF-8, in sorted order, and calls `chunk_document(filename, text)` for each.
+3. `chunk_document` (in `swaad/rag/chunking.py`) calls `parse_front_matter`: it reads `title`, `service` and `topic` from the `---` block and fails with a clear error if one is missing.
+4. `split_sections` cuts the body at each `## ` line. The `# ` title line is dropped.
+5. For each section, `split_long_text` keeps it whole if it is 230 words or fewer. Longer text is cut into windows of 230 words that overlap by 30 words.
+6. Each piece becomes a `Chunk`: id `<filename>::<heading-slug>` (`-2`, `-3` added if the id is already used), text `## heading` plus body, and metadata (title, service, topic, source, heading).
+7. `main()` loads the embedding model and turns all chunk texts into normalized vectors. The model downloads on the first run only.
+8. `store_chunks` opens Chroma in `.chroma/`, deletes the `help_docs` collection if it exists, creates it again (cosine distance) and adds all chunks. Running twice never gives duplicates.
+9. `print_summary` prints chunks per document and the total (48 for the 12 docs).
+
+## 5. Tests
 
 Run with `uv run pytest`.
 
@@ -45,3 +59,4 @@ Run with `uv run pytest`.
 3. `tests/test_models.py` looks at the table definitions only (7 tables, check constraints, a foreign key). It does not connect to PostgreSQL.
 4. `tests/test_seed.py` calls `generate_seed_data` once (a module-scoped fixture) and checks the data in memory: counts, statuses, money, heavy customers, the planted order and the big orders. It does not write to the database.
 5. `tests/test_help_docs.py` reads the markdown files in `data/help_docs/` and checks the file list, front matter, length and headings.
+6. `tests/test_chunking.py` checks the chunker on the real docs (one chunk per heading, unique ids, metadata) and on small made-up texts (long-section overlap, repeated headings, bad front matter, slugs). It needs no model, no database and no Chroma.
