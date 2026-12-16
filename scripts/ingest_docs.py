@@ -8,10 +8,9 @@ from sentence_transformers import SentenceTransformer
 
 from swaad.config import PROJECT_ROOT, get_settings
 from swaad.rag.chunking import Chunk, chunk_document
+from swaad.rag.constants import CHROMA_DIR, COLLECTION_NAME
 
 DOCS_DIR = PROJECT_ROOT / "data" / "help_docs"
-CHROMA_DIR = PROJECT_ROOT / ".chroma"
-COLLECTION_NAME = "help_docs"
 
 
 def load_chunks() -> list[Chunk]:
