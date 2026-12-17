@@ -19,6 +19,9 @@ class Settings(BaseSettings):
 
     database_url: str  # read from DATABASE_URL (names are case-insensitive)
     embedding_model: str = "BAAI/bge-small-en-v1.5"  # EMBEDDING_MODEL in .env overrides
+    # Empty defaults so v0/ingestion/search work without a key; answer.py checks them.
+    google_api_key: str = ""  # GOOGLE_API_KEY
+    llm_model: str = ""  # LLM_MODEL, a Gemini Flash model name
 
 
 @lru_cache  # first call builds Settings, later calls return the same object

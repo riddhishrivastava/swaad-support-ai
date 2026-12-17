@@ -50,7 +50,25 @@ Run with `uv run python -m scripts.ingest_docs`.
 8. `store_chunks` opens Chroma in `.chroma/`, deletes the `help_docs` collection if it exists, creates it again (cosine distance) and adds all chunks. Running twice never gives duplicates.
 9. `print_summary` prints chunks per document and the total (48 for the 12 docs).
 
-## 5. Tests
+## 5. Search (`scripts/search_cli.py`, `swaad/rag/search.py`)
+
+1. `search_cli` joins the command-line words into one question. An empty question prints the usage line and stops.
+2. `search(query, k=4)` opens `.chroma` (paths from `swaad/rag/constants.py`). If the folder or the `help_docs` collection is missing it raises `CollectionNotFoundError`, and the CLI says to run `scripts.ingest_docs`.
+3. The embedding model loads once per process (`lru_cache`). `QUERY_PREFIX` is put in front of the question, then the question becomes a normalized vector.
+4. Chroma returns the 4 nearest chunks with distances. `to_results` converts them to `SearchResult` objects with score = 1 - distance.
+5. `format_result` prints rank, score, source, heading and the first 200 characters of each.
+
+## 6. Ask (`scripts/ask_cli.py`, `swaad/rag/answer.py`)
+
+1. `ask_cli` reads the question (empty means usage line and stop) and calls `answer_question`.
+2. With no injected `llm`, `_check_settings` fails with `MissingApiKeyError` if `GOOGLE_API_KEY` or `LLM_MODEL` is empty, before any slow search.
+3. `search` returns the top 4 chunks. If there are none, the LLM is skipped and the reply is "I could not find that in the help docs."
+4. `build_prompt` lists the chunks as `[1] Title | Source | Section` plus text, then the question. `SYSTEM_PROMPT` holds the rules and is sent as the system message.
+5. `call_gemini` sends both to Gemini (temperature 0) through `langchain-google-genai` and returns the text.
+6. `answer_question` returns `Answer(text, sources)` with unique source files, best match first. The CLI prints the answer, then the sources.
+7. Any other exception prints one line with the exception class name only.
+
+## 7. Tests
 
 Run with `uv run pytest`.
 
@@ -60,3 +78,5 @@ Run with `uv run pytest`.
 4. `tests/test_seed.py` calls `generate_seed_data` once (a module-scoped fixture) and checks the data in memory: counts, statuses, money, heavy customers, the planted order and the big orders. It does not write to the database.
 5. `tests/test_help_docs.py` reads the markdown files in `data/help_docs/` and checks the file list, front matter, length and headings.
 6. `tests/test_chunking.py` checks the chunker on the real docs (one chunk per heading, unique ids, metadata) and on small made-up texts (long-section overlap, repeated headings, bad front matter, slugs). It needs no model, no database and no Chroma.
+7. `tests/test_search.py` tests `to_results`, `format_result` and the missing-index error without a model. Two tests use the real index and skip if `.chroma` is missing.
+8. `tests/test_answer.py` tests `build_prompt`, `SYSTEM_PROMPT`, sources, the no-results case and the missing key, all with fakes and no API calls.

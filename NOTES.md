@@ -8,6 +8,7 @@
 | v0-4-help-docs | 12 help documents, structure tests, open question for v3 | af3de91  |
 | v1-0-project-context | CLAUDE.md updated for v1, flow.md and bugs.md created | 9fe7202 |
 | v1-1-ingest | chunking.py, ingest_docs.py, embedding_model setting, chunking tests (48 chunks in Chroma) | |
+| v1-2-search-cli | constants.py, search.py + search_cli.py (vector search), answer.py + ask_cli.py (Gemini RAG answer), google_api_key and llm_model settings, langchain-google-genai added | |
 
 ## Decisions in v1-1
 
@@ -15,6 +16,16 @@
 - Chunk text starts with its `##` heading line. The `#` title line is dropped (title is metadata).
 - Chroma collection uses cosine distance; vectors are normalized. Re-running ingest deletes and recreates the collection.
 - Windows prints a harmless Hugging Face symlink warning on the first model download.
+
+## Decisions in v1-2
+
+- `CHROMA_DIR` and `COLLECTION_NAME` live in `swaad/rag/constants.py`; ingestion and search both import them.
+- Query prefix `QUERY_PREFIX` (bge recommendation) is used for questions only, not documents. Set it to "" to switch off. Not yet compared with/without.
+- Score = 1 - cosine distance (higher is closer). Late-delivery test only checks refunds-late-delivery.md is in the top 4: for "I got my food 40 minutes late" it was rank 3 and 4, not 1 (a v2 problem).
+- `answer_question` takes `llm` and `search_fn` parameters so tests use fakes and make no API calls.
+- API-error message shows only the exception class name, never the message, key or headers.
+- `google_api_key` and `llm_model` default to "" in Settings; the missing-key check is in `answer.py`.
+- The real Gemini call (`ask_cli`) has not been run yet: needs GOOGLE_API_KEY and LLM_MODEL in `.env`.
 
 ## Open questions for v3
 
