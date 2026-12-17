@@ -10,6 +10,7 @@
 | v1-1-ingest | chunking.py, ingest_docs.py, embedding_model setting, chunking tests (48 chunks in Chroma) | |
 | v1-2-search-cli | constants.py, search.py + search_cli.py (vector search), answer.py + ask_cli.py (Gemini RAG answer), google_api_key and llm_model settings, langchain-google-genai added | |
 | v1-3-rag-eval | evals/rag_questions.jsonl (4 questions), scripts/eval_rag.py (hit rate@4, rank-1 rate, MRR), tests/test_eval_rag.py | |
+| v1-4-wrap-up | CLAUDE.md updated for v2 (scope, progress, baseline rule), NOTES.md row | |
 
 ## Decisions in v1-1
 

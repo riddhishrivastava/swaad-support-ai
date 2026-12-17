@@ -14,8 +14,8 @@ Full spec: `SPEC.md` (single source of truth). Session log: `NOTES.md`.
 - Versions v0-v7 are built in order (SPEC section 16). Each session builds one feature, named like `v1-1-ingest`.
 
 ## Current version
-**v1 — RAG basics: ingestion, basic vector search, CLI Q&A, RAG eval (SPEC section 9 "basic", section 15 "rag").**
-Build ONLY this version. No hybrid search, reranking, query rewriting or metadata filters (v2); no business rules, tools or agents (v3+); no API or UI.
+**v2 — Hybrid search, reranking, query rewriting, metadata filters (SPEC section 9 "advanced").**
+Build ONLY this version. No business rules, tools or agents (v3+); no API or UI.
 If a task seems to need a later-version feature, stop and ask me.
 
 ## Environment
@@ -39,7 +39,8 @@ If a task seems to need a later-version feature, stop and ask me.
 - Money is integer paise, never float.
 - End every version with a validation step: exact PowerShell commands and the expected output.
 - At the end of each session, update NOTES.md, flow.md and bugs.md.
+- Before starting a new version, show me the eval baseline to beat.
 - Do not run `git commit` or `git push`. I commit myself.
 
 ## Progress
-- v0 complete (tag v0). Next: v1.
+- v0 and v1 complete (tags v0, v1). v1: chunking, ingestion, vector search (top 4), RAG answer with Gemini, RAG eval baseline 17 questions: hit@4 100%, rank-1 82%, MRR 0.887. Next: v2.
