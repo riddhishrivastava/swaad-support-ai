@@ -2,3 +2,16 @@
 {"id": "rag002", "question": "An item was missing from my order", "expected_sources": ["refunds-missing-items.md"], "note": "Missing item refund"}
 {"id": "rag003", "question": "Can I pay with cash on delivery?", "expected_sources": ["payments-and-cod.md"], "note": "COD payment question"}
 {"id": "rag004", "question": "My Instamart item was damaged, what happens?", "expected_sources": ["instamart-returns.md"], "note": "Instamart damaged item"}
+{"id": "rag005", "question": "my order never showed up with the paneer, can I get that money back", "expected_sources": ["refunds-missing-items.md"], "note": "customer wording, no 'missing item' phrase"}
+{"id": "rag006", "question": "the delivery guy gave me biryani instead of the pulao I ordered", "expected_sources": ["refunds-wrong-items.md"], "note": "wrong item in customer wording; easily confused with missing item"}
+{"id": "rag007", "question": "how long until the refund money reaches my bank account", "expected_sources": ["refund-methods-and-timelines.md", "payments-and-cod.md"], "note": "refund timeline; two docs have a 'how long refunds take' section"}
+{"id": "rag008", "question": "my food came 20 minutes after the promised time, do I get anything back", "expected_sources": ["refunds-late-delivery.md"], "note": "falls in the 15 to 30 minute late band"}
+{"id": "rag009", "question": "I changed my mind, can I cancel my biryani order now", "expected_sources": ["cancellation-policy-food.md"], "note": "food cancellation; competes with the Instamart cancellation doc"}
+{"id": "rag010", "question": "I just ordered groceries and want to cancel them", "expected_sources": ["cancellation-policy-instamart.md"], "note": "Instamart cancellation; competes with the food cancellation doc"}
+{"id": "rag011", "question": "do I have to pay a delivery fee on a small grocery order", "expected_sources": ["delivery-charges-and-fees.md"], "note": "delivery fee rule; premium doc also mentions fees"}
+{"id": "rag012", "question": "the curry I got tasted stale and the rice was cold", "expected_sources": ["food-quality-complaints.md"], "note": "food quality complaint with no policy words"}
+{"id": "rag013", "question": "what perks do I get if I subscribe to Swaad Premium", "expected_sources": ["swaad-premium-benefits.md"], "note": "plain topic question about the premium doc"}
+{"id": "rag014", "question": "can I send back a packet of milk I bought on Instamart", "expected_sources": ["instamart-returns.md"], "note": "return request; the doc says there are no return pickups"}
+{"id": "rag015", "question": "can I use my Swaad wallet money to pay for an order", "expected_sources": ["payments-and-cod.md"], "note": "wallet as a payment method; refund docs also mention the wallet"}
+{"id": "rag016", "question": "can you check where my friend's order is, I have her order number", "expected_sources": ["account-and-privacy.md"], "note": "support only acts on your own orders; asks about someone else's order with no policy words"}
+{"id": "rag017", "question": "do you deliver in my city or is it only in the big metros", "expected_sources": ["account-and-privacy.md"], "note": "cities served; customer wording, no heading words"}
