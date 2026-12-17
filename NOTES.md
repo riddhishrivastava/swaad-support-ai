@@ -25,6 +25,7 @@
 - `answer_question` takes `llm` and `search_fn` parameters so tests use fakes and make no API calls.
 - API-error message shows only the exception class name, never the message, key or headers.
 - `google_api_key` and `llm_model` default to "" in Settings; the missing-key check is in `answer.py`.
+- Sources come from `used_excerpts` (structured output, `LLMReply`). Out-of-range and non-integer numbers are ignored. A reply equal to the "could not find" text (trimmed, ignoring case) gets no sources. The CLI prints no `Sources:` section when empty.
 - The real Gemini call (`ask_cli`) has not been run yet: needs GOOGLE_API_KEY and LLM_MODEL in `.env`.
 
 ## Open questions for v3

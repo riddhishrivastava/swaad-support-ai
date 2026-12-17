@@ -4,6 +4,7 @@ from swaad.config import get_settings
 from swaad.rag.answer import (
     NOT_FOUND_TEXT,
     SYSTEM_PROMPT,
+    LLMReply,
     MissingApiKeyError,
     answer_question,
     build_prompt,
@@ -49,24 +50,63 @@ def test_system_prompt_contains_the_rules() -> None:
     assert "never invent" in text
     assert "do not decide any refund" in text
     assert "short" in text and "plain language" in text
+    assert "used_excerpts" in SYSTEM_PROMPT and "empty list" in text
 
 
-def test_answer_question_returns_text_and_unique_sources_in_order() -> None:
+def _ask(reply: LLMReply):
+    """Run answer_question with a fake LLM that returns this reply."""
+    return answer_question(QUESTION, llm=lambda s, u: reply, search_fn=fake_search)
+
+
+def test_fake_llm_gets_system_prompt_and_built_prompt() -> None:
     seen: list[tuple[str, str]] = []
 
-    def fake_llm(system: str, user: str) -> str:
+    def fake_llm(system: str, user: str) -> LLMReply:
         seen.append((system, user))
-        return "Report it within 24 hours."
+        return LLMReply(answer="Report it within 24 hours.", used_excerpts=[1])
 
     answer = answer_question(QUESTION, llm=fake_llm, search_fn=fake_search)
     assert answer.text == "Report it within 24 hours."
-    assert answer.sources == ["instamart-returns.md", "refunds-wrong-items.md"]
-    # The fake received the real system prompt and the built user prompt
     assert seen == [(SYSTEM_PROMPT, build_prompt(QUESTION, RESULTS))]
 
 
+def test_sources_come_only_from_used_excerpts() -> None:
+    # Excerpts 1 and 3 are both instamart-returns.md; excerpt 2 is not used
+    answer = _ask(LLMReply(answer="Report it.", used_excerpts=[1, 3]))
+    assert answer.sources == ["instamart-returns.md"]
+    answer = _ask(LLMReply(answer="Wrong items are replaced.", used_excerpts=[2]))
+    assert answer.sources == ["refunds-wrong-items.md"]
+
+
+def test_sources_are_in_rank_order_without_duplicates() -> None:
+    answer = _ask(LLMReply(answer="x", used_excerpts=[2, 1, 2]))
+    assert answer.sources == ["instamart-returns.md", "refunds-wrong-items.md"]
+
+
+def test_out_of_range_numbers_are_ignored() -> None:
+    answer = _ask(LLMReply(answer="x", used_excerpts=[2, 99, 0, -1]))
+    assert answer.sources == ["refunds-wrong-items.md"]
+
+
+def test_empty_used_excerpts_gives_no_sources() -> None:
+    assert _ask(LLMReply(answer="Some answer.", used_excerpts=[])).sources == []
+
+
+def test_could_not_find_gives_no_sources_even_if_numbers_listed() -> None:
+    assert _ask(LLMReply(answer=NOT_FOUND_TEXT, used_excerpts=[])).sources == []
+    # Extra spaces and different case still count as "could not find"
+    messy = "  " + NOT_FOUND_TEXT.upper() + " \n"
+    answer = _ask(LLMReply(answer=messy, used_excerpts=[1, 2]))
+    assert answer.sources == []
+
+
+def test_llm_reply_drops_non_integers_and_booleans() -> None:
+    reply = LLMReply(answer="x", used_excerpts=[1, "x", True, 2.5, None, 3])
+    assert reply.used_excerpts == [1, 3]
+
+
 def test_no_search_results_skips_the_llm() -> None:
-    def exploding_llm(system: str, user: str) -> str:
+    def exploding_llm(system: str, user: str) -> LLMReply:
         raise AssertionError("LLM must not be called without chunks")
 
     answer = answer_question(QUESTION, llm=exploding_llm, search_fn=lambda q, k: [])

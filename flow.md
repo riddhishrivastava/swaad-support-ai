@@ -64,8 +64,8 @@ Run with `uv run python -m scripts.ingest_docs`.
 2. With no injected `llm`, `_check_settings` fails with `MissingApiKeyError` if `GOOGLE_API_KEY` or `LLM_MODEL` is empty, before any slow search.
 3. `search` returns the top 4 chunks. If there are none, the LLM is skipped and the reply is "I could not find that in the help docs."
 4. `build_prompt` lists the chunks as `[1] Title | Source | Section` plus text, then the question. `SYSTEM_PROMPT` holds the rules and is sent as the system message.
-5. `call_gemini` sends both to Gemini (temperature 0) through `langchain-google-genai` and returns the text.
-6. `answer_question` returns `Answer(text, sources)` with unique source files, best match first. The CLI prints the answer, then the sources.
+5. `call_gemini` sends both to Gemini through `langchain-google-genai` with structured output and returns an `LLMReply` (`answer`, `used_excerpts`). Non-integers in `used_excerpts` are dropped.
+6. `answer_question` builds `sources` only from the used excerpt numbers (out-of-range ignored), as unique files in rank order. If the answer is the "could not find" text (trimmed, ignoring case), sources are empty. The CLI prints the answer, and a `Sources:` list only if there are any.
 7. Any other exception prints one line with the exception class name only.
 
 ## 7. Tests
