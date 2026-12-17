@@ -1,0 +1,4 @@
+{"id": "rag001", "question": "I got my food 40 minutes late", "expected_sources": ["refunds-late-delivery.md"], "note": "Late-delivery refund; known to rank 3-4, not 1 (v2 problem)"}
+{"id": "rag002", "question": "An item was missing from my order", "expected_sources": ["refunds-missing-items.md"], "note": "Missing item refund"}
+{"id": "rag003", "question": "Can I pay with cash on delivery?", "expected_sources": ["payments-and-cod.md"], "note": "COD payment question"}
+{"id": "rag004", "question": "My Instamart item was damaged, what happens?", "expected_sources": ["instamart-returns.md"], "note": "Instamart damaged item"}

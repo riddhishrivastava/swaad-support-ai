@@ -68,7 +68,17 @@ Run with `uv run python -m scripts.ingest_docs`.
 6. `answer_question` builds `sources` only from the used excerpt numbers (out-of-range ignored), as unique files in rank order. If the answer is the "could not find" text (trimmed, ignoring case), sources are empty. The CLI prints the answer, and a `Sources:` list only if there are any.
 7. Any other exception prints one line with the exception class name only.
 
-## 7. Tests
+## 7. RAG eval (`scripts/eval_rag.py`)
+
+Run with `uv run python -m scripts.eval_rag`.
+
+1. `load_questions` reads `evals/rag_questions.jsonl` line by line into `EvalQuestion` objects. A bad line fails with the file name and line number.
+2. For each question, `search(question, k=4)` returns 4 chunks (flow 5). No LLM is called.
+3. `first_hit_rank` finds the 1-based position of the first chunk whose source is in `expected_sources`, or `None`.
+4. The script prints the rank (or `MISS`) per question.
+5. `summarize` turns all ranks into hit rate@4, rank-1 rate and MRR (a MISS counts as 0). Missed question ids are listed.
+
+## 8. Tests
 
 Run with `uv run pytest`.
 
@@ -80,3 +90,4 @@ Run with `uv run pytest`.
 6. `tests/test_chunking.py` checks the chunker on the real docs (one chunk per heading, unique ids, metadata) and on small made-up texts (long-section overlap, repeated headings, bad front matter, slugs). It needs no model, no database and no Chroma.
 7. `tests/test_search.py` tests `to_results`, `format_result` and the missing-index error without a model. Two tests use the real index and skip if `.chroma` is missing.
 8. `tests/test_answer.py` tests `build_prompt`, `SYSTEM_PROMPT`, sources, the no-results case and the missing key, all with fakes and no API calls.
+9. `tests/test_eval_rag.py` tests the scoring functions and the JSONL loader with plain lists. No model, no Chroma. It also checks that every expected file exists in `data/help_docs/`.

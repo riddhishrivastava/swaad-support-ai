@@ -9,6 +9,7 @@
 | v1-0-project-context | CLAUDE.md updated for v1, flow.md and bugs.md created | 9fe7202 |
 | v1-1-ingest | chunking.py, ingest_docs.py, embedding_model setting, chunking tests (48 chunks in Chroma) | |
 | v1-2-search-cli | constants.py, search.py + search_cli.py (vector search), answer.py + ask_cli.py (Gemini RAG answer), google_api_key and llm_model settings, langchain-google-genai added | |
+| v1-3-rag-eval | evals/rag_questions.jsonl (4 questions), scripts/eval_rag.py (hit rate@4, rank-1 rate, MRR), tests/test_eval_rag.py | |
 
 ## Decisions in v1-1
 
@@ -27,6 +28,14 @@
 - `google_api_key` and `llm_model` default to "" in Settings; the missing-key check is in `answer.py`.
 - Sources come from `used_excerpts` (structured output, `LLMReply`). Out-of-range and non-integer numbers are ignored. A reply equal to the "could not find" text (trimmed, ignoring case) gets no sources. The CLI prints no `Sources:` section when empty.
 - The real Gemini call (`ask_cli`) has not been run yet: needs GOOGLE_API_KEY and LLM_MODEL in `.env`.
+
+## Decisions in v1-3
+
+- Questions are stored as JSONL (`evals/rag_questions.jsonl`), not YAML as SPEC section 15 says, because PyYAML is not in SPEC section 3. Each line: `id`, `question`, `expected_sources`, `note`.
+- A hit means ANY file in `expected_sources` is found. Rank is counted per chunk: the position of the first chunk whose source is expected.
+- The eval is retrieval only (no Gemini calls). MRR counts a MISS as 0. First run: hit rate@4 100%, rank 1 in 3 of 4, MRR 0.833 (late-delivery question is rank 3).
+- No negative (no-answer) questions until the v2 reranker threshold exists. SPEC section 9 only defines "nothing relevant" through a reranker score threshold.
+- The conversation eval runner (`evals/run.py`, LLM judge, results files) is v5, not built here.
 
 ## Open questions for v3
 
