@@ -7,10 +7,10 @@
 | v0-3-seed-data | seed script (1,000 orders, planted O100231), seed tests | de4c5c5 |
 | v0-4-help-docs | 12 help documents, structure tests, open question for v3 | af3de91  |
 | v1-0-project-context | CLAUDE.md updated for v1, flow.md and bugs.md created | 9fe7202 |
-| v1-1-ingest | chunking.py, ingest_docs.py, embedding_model setting, chunking tests (48 chunks in Chroma) | |
-| v1-2-search-cli | constants.py, search.py + search_cli.py (vector search), answer.py + ask_cli.py (Gemini RAG answer), google_api_key and llm_model settings, langchain-google-genai added | |
-| v1-3-rag-eval | evals/rag_questions.jsonl (4 questions), scripts/eval_rag.py (hit rate@4, rank-1 rate, MRR), tests/test_eval_rag.py | |
-| v1-4-wrap-up | CLAUDE.md updated for v2 (scope, progress, baseline rule), NOTES.md row | |
+| v1-1-ingest | chunking.py, ingest_docs.py, embedding_model setting, chunking tests (48 chunks in Chroma) |915ac16|
+| v1-2-search-cli | constants.py, search.py + search_cli.py (vector search), answer.py + ask_cli.py (Gemini RAG answer, cites only used excerpts), google_api_key and llm_model settings, langchain-google-genai added | 2a a3d2ae4, 2b 63ed377, 2c e31fa2a |
+| v1-3-rag-eval | evals/rag_questions.jsonl (17 questions), scripts/eval_rag.py (hit rate@4, rank-1 rate, MRR), tests/test_eval_rag.py, baseline recorded | 595411a, 9b5e4cd |
+| v1-4-wrap-up | CLAUDE.md updated for v2 (scope, progress, baseline rule), NOTES.md row |a4d02dc|
 
 ## Decisions in v1-1
 
