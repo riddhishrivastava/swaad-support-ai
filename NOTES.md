@@ -11,7 +11,8 @@
 | v1-2-search-cli | constants.py, search.py + search_cli.py (vector search), answer.py + ask_cli.py (Gemini RAG answer, cites only used excerpts), google_api_key and llm_model settings, langchain-google-genai added | 2a a3d2ae4, 2b 63ed377, 2c e31fa2a |
 | v1-3-rag-eval | evals/rag_questions.jsonl (17 questions), scripts/eval_rag.py (hit rate@4, rank-1 rate, MRR), tests/test_eval_rag.py, baseline recorded | 595411a, 9b5e4cd |
 | v1-4-wrap-up | CLAUDE.md updated for v2 (scope, progress, baseline rule), NOTES.md row |a4d02dc|
-| v2-1-config-and-hybrid | 4 switches in Settings, rank-bm25 added, swaad/rag/retrieval.py (BM25 + RRF), eval `--hybrid` flag, tests/test_retrieval.py | 006ce53, then word-cleaning fix (not committed yet) |
+| v2-1-config-and-hybrid | 4 switches in Settings, rank-bm25 added, swaad/rag/retrieval.py (BM25 + RRF), eval `--hybrid` flag, tests/test_retrieval.py | 006ce53, 89d51b9 |
+| v2-2-rerank | swaad/rag/rerank.py (cross-encoder), `rerank` + `scorer` arguments in `retrieve()`, `rerank_score` on `SearchResult`, `rerank_model` setting, eval `--rerank` flag and mode line, tests/test_rerank.py | |
 
 ## Decisions in v2
 
@@ -33,6 +34,25 @@
 
   Caveat: the word list and stemmer were chosen by looking at these same 17 questions, so the "after" numbers are optimistic. Hybrid alone is still below the vector baseline (MRR 0.833 vs 0.887); the 17 questions are mostly paraphrases, which suit vectors. Hybrid is judged fairly only together with the reranker (next session). Idea: add a few exact-term questions to the eval.
 - Not done (decided): weighting the lists (vector 2:1) gave about +0.025 MRR in an in-memory test only after the word fix; skipped. Lines "Chunks with BM25 score 0 are dropped" still apply.
+
+## Decisions in v2-2
+
+- Model: `cross-encoder/ms-marco-MiniLM-L-6-v2` (SPEC), setting `rerank_model` / `RERANK_MODEL` (already in `.env.example`). About 22M parameters, 88 MB on disk, runs on CPU, downloads from Hugging Face on the first run only. Loaded once per process (`lru_cache`).
+- `retrieve(query, k, hybrid=None, rerank=None, ...)`: rerank off = unchanged v1/hybrid path (the scorer is never called). Rerank on = 20 candidates (vector top 20, or hybrid top 20), cross-encoder scores them, best k returned.
+- The reranker score is stored in the new `SearchResult.rerank_score` (None when rerank is off). `score` keeps its meaning (cosine or RRF). Scores are raw model outputs, not limited to 0..1. The "I don't know" threshold is v2-5, not built.
+- `rerank()` and `retrieve()` take a `scorer` function, so tests use a fake and never load the model.
+- Eval, 17 questions, top 4:
+
+  | Mode | hit@4 | rank-1 | MRR |
+  |---|---|---|---|
+  | Vector only (v1 baseline) | 17/17 | 14/17 | 0.887 |
+  | `--rerank` | 17/17 | 12/17 | 0.804 |
+  | `--hybrid` | 17/17 | 13/17 | 0.833 |
+  | `--hybrid --rerank` | 17/17 | 12/17 | 0.804 |
+
+- Result: the reranker did NOT beat the baseline. Vector only to `--rerank`: better on rag008 (4 to 3) and rag009 (2 to 1); worse on rag005 (1 to 4), rag011 (1 to 2) and rag012 (1 to 4). Hybrid + rerank equals vector + rerank in score, because the reranker sees almost the same 20 chunks.
+- Likely reason (not tested): the 17 questions are customer-style paraphrases, but the MS MARCO cross-encoder was trained on web-search queries and only sees the chunk text, not its title or heading. Not tuned in this session. Ideas for later: add the title/heading to the text the reranker reads, or compare other rerankers (would need your OK).
+- RERANK and HYBRID_SEARCH stay off by default.
 
 ## Decisions in v1-1
 

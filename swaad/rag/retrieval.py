@@ -1,7 +1,8 @@
 """Hybrid retrieval (v2): BM25 keyword search + vector search, merged by reciprocal rank fusion.
 
-search.py (v1 vector search) is not changed. `retrieve()` is the new entry point:
-with HYBRID_SEARCH off it simply calls the v1 `search()`.
+search.py (v1 vector search) is barely changed. `retrieve()` is the new entry point:
+with HYBRID_SEARCH and RERANK both off it simply calls the v1 `search()`.
+With RERANK on, it takes 20 candidates and the cross-encoder keeps the best k.
 """
 
 import re
@@ -12,6 +13,8 @@ from rank_bm25 import BM25Okapi
 
 from swaad.config import get_settings
 from swaad.rag.chunking import ChunkMetadata
+from swaad.rag.rerank import Scorer, cross_encoder_score
+from swaad.rag.rerank import rerank as rerank_results  # the retrieve() argument is named rerank
 from swaad.rag.search import SearchResult, _get_collection, search
 
 CANDIDATES = 20  # how many chunks hybrid search returns (SPEC section 9)
@@ -118,11 +121,26 @@ def retrieve(
     query: str,
     k: int = 4,
     hybrid: bool | None = None,
+    rerank: bool | None = None,
     vector_fn: VectorFn = search,
     chunk_loader: ChunkLoader | None = None,
+    scorer: Scorer = cross_encoder_score,
 ) -> list[SearchResult]:
-    """Top k chunks. hybrid=None reads the HYBRID_SEARCH setting; True/False overrides it."""
-    use_hybrid = get_settings().hybrid_search if hybrid is None else hybrid
+    """Top k chunks. hybrid / rerank = None read the HYBRID_SEARCH / RERANK settings;
+    True/False overrides them.
+    """
+    settings = get_settings()
+    use_hybrid = settings.hybrid_search if hybrid is None else hybrid
+    use_rerank = settings.rerank if rerank is None else rerank
+
+    if use_rerank:
+        # Take 20 candidates (hybrid or vector), let the cross-encoder pick the best k.
+        if use_hybrid:
+            candidates = hybrid_candidates(query, CANDIDATES, vector_fn, chunk_loader)
+        else:
+            candidates = vector_fn(query, CANDIDATES)
+        return rerank_results(query, candidates, k, scorer)
+
     if not use_hybrid:
         return vector_fn(query, k)  # exactly v1
     return hybrid_candidates(query, CANDIDATES, vector_fn, chunk_loader)[:k]

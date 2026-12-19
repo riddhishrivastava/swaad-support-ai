@@ -27,6 +27,7 @@ class SearchResult(BaseModel):
     text: str
     metadata: ChunkMetadata
     score: float  # 1 - cosine distance; higher means closer
+    rerank_score: float | None = None  # cross-encoder score; only set when RERANK is on
 
 
 @lru_cache  # load the embedding model once per process

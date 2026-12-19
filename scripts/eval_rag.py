@@ -1,7 +1,9 @@
 """Check how well search finds the right help doc (retrieval only, no LLM).
 
-Run with: uv run python -m scripts.eval_rag            (uses the HYBRID_SEARCH setting)
-          uv run python -m scripts.eval_rag --hybrid   (forces hybrid search on)
+Run with: uv run python -m scripts.eval_rag                   (uses the .env settings)
+          uv run python -m scripts.eval_rag --rerank          (forces reranking on)
+          uv run python -m scripts.eval_rag --hybrid          (forces hybrid search on)
+          uv run python -m scripts.eval_rag --hybrid --rerank (both on)
 Questions live in evals/rag_questions.jsonl (one JSON object per line).
 """
 
@@ -86,17 +88,26 @@ def format_rank(rank: int | None, k: int = TOP_K) -> str:
     return str(rank) if is_hit(rank, k) else "MISS"
 
 
+def mode_name(hybrid: bool, rerank: bool) -> str:
+    """Readable name of the search mode, for the first line of the output."""
+    first = "hybrid (BM25 + vector)" if hybrid else "vector only (v1)"
+    return first + (" + rerank" if rerank else "")
+
+
 def main() -> None:
-    # --hybrid forces hybrid search on, without editing .env
-    hybrid = True if "--hybrid" in sys.argv[1:] else None  # None = use the setting
-    use_hybrid = get_settings().hybrid_search if hybrid is None else hybrid
-    mode = "hybrid (BM25 + vector)" if use_hybrid else "vector only (v1)"
-    print(f"Mode: {mode}\n")
+    # --hybrid / --rerank force a switch on, without editing .env
+    args = sys.argv[1:]
+    hybrid = True if "--hybrid" in args else None  # None = use the setting
+    rerank = True if "--rerank" in args else None
+    settings = get_settings()
+    use_hybrid = settings.hybrid_search if hybrid is None else hybrid
+    use_rerank = settings.rerank if rerank is None else rerank
+    print(f"Mode: {mode_name(use_hybrid, use_rerank)}\n")
     questions = load_questions()
     ranks: list[int | None] = []
     try:
         for item in questions:
-            results = retrieve(item.question, k=TOP_K, hybrid=hybrid)
+            results = retrieve(item.question, k=TOP_K, hybrid=hybrid, rerank=rerank)
             found = [result.metadata.source for result in results]
             rank = first_hit_rank(item.expected_sources, found)
             ranks.append(rank)
