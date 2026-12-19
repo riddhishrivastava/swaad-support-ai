@@ -11,6 +11,16 @@
 | v1-2-search-cli | constants.py, search.py + search_cli.py (vector search), answer.py + ask_cli.py (Gemini RAG answer, cites only used excerpts), google_api_key and llm_model settings, langchain-google-genai added | 2a a3d2ae4, 2b 63ed377, 2c e31fa2a |
 | v1-3-rag-eval | evals/rag_questions.jsonl (17 questions), scripts/eval_rag.py (hit rate@4, rank-1 rate, MRR), tests/test_eval_rag.py, baseline recorded | 595411a, 9b5e4cd |
 | v1-4-wrap-up | CLAUDE.md updated for v2 (scope, progress, baseline rule), NOTES.md row |a4d02dc|
+| v2-1-config-and-hybrid | 4 switches in Settings, rank-bm25 added, swaad/rag/retrieval.py (BM25 + RRF), eval `--hybrid` flag, tests/test_retrieval.py | (not committed yet) |
+
+## Decisions in v2
+
+- The metadata filter (later session) takes an explicit optional `service` / `topic` argument. No guessing from the question.
+- v2 is split into sessions: v2-1 config + hybrid, then rerank, query rewrite and metadata filter in later sessions.
+- v2-1: `search.py` is untouched. New `retrieve(query, k, hybrid=None)` in `retrieval.py` is the entry point; off = plain v1 `search()`. Only `eval_rag.py` uses it so far; `answer.py` and `search_cli.py` still call `search()`.
+- BM25 runs over the 48 chunks read back from Chroma (no second chunking). Tokenizer: lowercase `\w+` split. Chunks with BM25 score 0 are dropped.
+- RRF constant k=60. Chunks are matched by text (SearchResult has no id). Fused score is the RRF score, not comparable to the cosine score.
+- Hybrid eval at top 4 (17 questions): hit@4 88%, rank-1 53%, MRR 0.667 (misses rag005, rag017). Worse than the vector baseline: hit@4 100%, rank-1 82%, MRR 0.887 (reproduced with the switch off). Expected to be fixed by the reranker, which takes all 20 candidates; compare hybrid + rerank, not hybrid alone. HYBRID_SEARCH stays off by default.
 
 ## Decisions in v1-1
 

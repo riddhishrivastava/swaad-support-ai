@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     # Empty defaults so v0/ingestion/search work without a key; answer.py checks them.
     google_api_key: str = ""  # GOOGLE_API_KEY
     llm_model: str = ""  # LLM_MODEL, a Gemini Flash model name
+    # v2 switches (SPEC section 9). All off = same behaviour as v1.
+    hybrid_search: bool = False  # HYBRID_SEARCH: BM25 + vector, merged
+    rerank: bool = False  # RERANK (not built yet)
+    query_rewrite: bool = False  # QUERY_REWRITE (not built yet)
+    metadata_filter: bool = False  # METADATA_FILTER (not built yet)
 
 
 @lru_cache  # first call builds Settings, later calls return the same object

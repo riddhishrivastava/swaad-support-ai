@@ -1,15 +1,19 @@
 """Check how well search finds the right help doc (retrieval only, no LLM).
 
-Run with: uv run python -m scripts.eval_rag
+Run with: uv run python -m scripts.eval_rag            (uses the HYBRID_SEARCH setting)
+          uv run python -m scripts.eval_rag --hybrid   (forces hybrid search on)
 Questions live in evals/rag_questions.jsonl (one JSON object per line).
 """
 
 import json
+import sys
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from swaad.rag.search import CollectionNotFoundError, search
+from swaad.config import get_settings
+from swaad.rag.retrieval import retrieve
+from swaad.rag.search import CollectionNotFoundError
 
 QUESTIONS_FILE = Path(__file__).resolve().parent.parent / "evals" / "rag_questions.jsonl"
 TOP_K = 4
@@ -83,11 +87,16 @@ def format_rank(rank: int | None, k: int = TOP_K) -> str:
 
 
 def main() -> None:
+    # --hybrid forces hybrid search on, without editing .env
+    hybrid = True if "--hybrid" in sys.argv[1:] else None  # None = use the setting
+    use_hybrid = get_settings().hybrid_search if hybrid is None else hybrid
+    mode = "hybrid (BM25 + vector)" if use_hybrid else "vector only (v1)"
+    print(f"Mode: {mode}\n")
     questions = load_questions()
     ranks: list[int | None] = []
     try:
         for item in questions:
-            results = search(item.question, k=TOP_K)
+            results = retrieve(item.question, k=TOP_K, hybrid=hybrid)
             found = [result.metadata.source for result in results]
             rank = first_hit_rank(item.expected_sources, found)
             ranks.append(rank)

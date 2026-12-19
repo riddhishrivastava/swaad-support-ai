@@ -7,7 +7,7 @@
 1. Python imports `swaad/config.py`. It works out the project root (the folder above `swaad/`) and points `ENV_FILE` at `.env` in that root.
 2. Some code calls `get_settings()`.
 3. The first call builds a `Settings` object. pydantic-settings reads the environment variables and the `.env` file.
-4. `Settings` has one field, `database_url`. If `DATABASE_URL` is missing, building it fails with an error.
+4. `database_url` is required: if `DATABASE_URL` is missing, building `Settings` fails. The other fields have defaults, including the four v2 switches `hybrid_search`, `rerank`, `query_rewrite`, `metadata_filter` (all `False`).
 5. Other keys in `.env` (for later versions) are ignored, not errors.
 6. `@lru_cache` keeps that object. Every later call to `get_settings()` returns the same one.
 
@@ -70,20 +70,31 @@ Run with `uv run python -m scripts.ingest_docs`.
 
 ## 7. RAG eval (`scripts/eval_rag.py`)
 
-Run with `uv run python -m scripts.eval_rag`.
+Run with `uv run python -m scripts.eval_rag`, or add `--hybrid` to force hybrid search on.
 
 1. `load_questions` reads `evals/rag_questions.jsonl` line by line into `EvalQuestion` objects. A bad line fails with the file name and line number.
-2. For each question, `search(question, k=4)` returns 4 chunks (flow 5). No LLM is called.
+2. The script prints which mode it runs (`--hybrid` or the `HYBRID_SEARCH` setting decides). For each question, `retrieve(question, k=4, hybrid=...)` returns 4 chunks (flow 8). With hybrid off that is exactly `search()` from flow 5. No LLM is called.
 3. `first_hit_rank` finds the 1-based position of the first chunk whose source is in `expected_sources`, or `None`.
 4. The script prints the rank (or `MISS`) per question.
 5. `summarize` turns all ranks into hit rate@4, rank-1 rate and MRR (a MISS counts as 0). Missed question ids are listed.
 
-## 8. Tests
+## 8. Hybrid retrieval (`swaad/rag/retrieval.py`)
+
+Used by the eval only so far. `search.py` is unchanged.
+
+1. `retrieve(query, k, hybrid)` decides the mode: `hybrid=None` reads `HYBRID_SEARCH` from settings, `True`/`False` overrides it.
+2. Off: it returns `search(query, k)`. Nothing else runs, so the result is the same as v1.
+3. On: `hybrid_candidates` asks vector search for 20 chunks, and loads all 48 chunks from Chroma once (`load_chunks`, cached).
+4. `bm25_search` splits every chunk and the query into lowercase words (`tokenize`), scores with BM25 and keeps the top 20 that share at least one word with the query.
+5. `reciprocal_rank_fusion` gives each chunk 1/(60 + rank) from each list and adds them up. Chunks are matched by their text. Best total first; the score on each result is now this RRF score.
+6. `retrieve` keeps the first `k` of the merged list.
+
+## 9. Tests
 
 Run with `uv run pytest`.
 
 1. pytest reads `pyproject.toml`. `pythonpath = ["."]` puts the project root on the import path, so `import swaad` and `import scripts` work.
-2. `tests/test_config.py` sets `DATABASE_URL` with `monkeypatch` and checks that `Settings` reads it.
+2. `tests/test_config.py` sets `DATABASE_URL` with `monkeypatch` and checks that `Settings` reads it, and that the four v2 switches default to off and read their env vars.
 3. `tests/test_models.py` looks at the table definitions only (7 tables, check constraints, a foreign key). It does not connect to PostgreSQL.
 4. `tests/test_seed.py` calls `generate_seed_data` once (a module-scoped fixture) and checks the data in memory: counts, statuses, money, heavy customers, the planted order and the big orders. It does not write to the database.
 5. `tests/test_help_docs.py` reads the markdown files in `data/help_docs/` and checks the file list, front matter, length and headings.
@@ -91,3 +102,4 @@ Run with `uv run pytest`.
 7. `tests/test_search.py` tests `to_results`, `format_result` and the missing-index error without a model. Two tests use the real index and skip if `.chroma` is missing.
 8. `tests/test_answer.py` tests `build_prompt`, `SYSTEM_PROMPT`, sources, the no-results case and the missing key, all with fakes and no API calls.
 9. `tests/test_eval_rag.py` tests the scoring functions and the JSONL loader with plain lists. No model, no Chroma. It also checks that every expected file exists in `data/help_docs/`.
+10. `tests/test_retrieval.py` tests `tokenize`, RRF, `bm25_search`, `hybrid_candidates` and `retrieve` with fake chunks and fake vector search. No model, no key, no Chroma.
