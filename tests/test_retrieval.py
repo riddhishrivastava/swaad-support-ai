@@ -8,6 +8,7 @@ from swaad.rag.retrieval import (
     hybrid_candidates,
     reciprocal_rank_fusion,
     retrieve,
+    stem,
     tokenize,
 )
 from swaad.rag.search import SearchResult
@@ -31,9 +32,31 @@ CHUNKS = [
 
 
 def test_tokenize_lowercases_and_splits_on_punctuation() -> None:
-    assert tokenize("Late-delivery: Refund, 40 mins!") == [
-        "late", "delivery", "refund", "40", "mins",
+    assert tokenize("Late-Delivery: Refund, 40 mins!") == [
+        "late", "delivery", "refund", "40", "min",
     ]
+
+
+def test_tokenize_drops_common_words() -> None:
+    assert tokenize("Do you deliver in my city or is it only in the big metros") == [
+        "deliver", "city", "big", "metro",
+    ]
+
+
+def test_tokenize_drops_get_and_got() -> None:
+    assert tokenize("I got it, can I get that money back") == ["money", "back"]
+
+
+def test_tokenize_cities_and_city_are_the_same_word() -> None:
+    assert tokenize("cities") == tokenize("city") == ["city"]
+
+
+def test_tokenize_delivering_and_deliver_are_the_same_word() -> None:
+    assert tokenize("delivering") == tokenize("deliver") == ["deliver"]
+
+
+def test_stem_leaves_short_words_alone() -> None:
+    assert [stem(w) for w in ("bus", "is", "gas", "red")] == ["bus", "is", "gas", "red"]
 
 
 # ---- reciprocal rank fusion ----
@@ -65,6 +88,23 @@ def test_rrf_empty_input() -> None:
 def test_bm25_ranks_exact_word_match_first() -> None:
     results = bm25_search("cancel Instamart", CHUNKS)
     assert results[0].metadata.source == "cancel.md"
+
+
+def test_bm25_chunks_and_query_use_the_same_processing() -> None:
+    # Chunk says "Cities", query says "city": they only match if both sides are stemmed
+    # (4 chunks: BM25 gives a word weight 0 when it is in half of a tiny corpus)
+    chunks = [
+        make_chunk("Cities served by Swaad", "cities.md"),
+        make_chunk("Refund timelines", "r.md"),
+        make_chunk("Premium benefits", "p.md"),
+        make_chunk("Payment methods", "pay.md"),
+    ]
+    results = bm25_search("do you deliver in my city", chunks)
+    assert [r.metadata.source for r in results] == ["cities.md"]
+
+
+def test_bm25_common_words_alone_match_nothing() -> None:
+    assert bm25_search("the and it is", CHUNKS) == []
 
 
 def test_bm25_no_shared_words_returns_nothing() -> None:

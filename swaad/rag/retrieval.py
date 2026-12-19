@@ -21,9 +21,34 @@ VectorFn = Callable[[str, int], list[SearchResult]]
 ChunkLoader = Callable[[], list[SearchResult]]
 
 
+# Very common words. BM25 gave them points and pushed wrong chunks up (see bugs.md).
+# Hand-written list, no package. "get" and "got" are included on purpose.
+STOP_WORDS = frozenset(
+    """a an the and or but if of to in on at by for with from up out about into over so
+    is are was were be been am do does did have has had can could will would should may might
+    i me my we our you your he she it its they them their this that these those there here
+    what which who when where how why not no yes just only also than then too very
+    get got""".split()
+)
+
+
+def stem(word: str) -> str:
+    """Very crude word-ending removal: cities -> city, delivering -> deliver, orders -> order."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    for suffix in ("ing", "ed", "es", "s"):
+        if len(word) > len(suffix) + 2 and word.endswith(suffix):  # keep at least 3 letters
+            return word[: -len(suffix)]
+    return word
+
+
 def tokenize(text: str) -> list[str]:
-    """Lowercase and split into words (letters, digits, underscore)."""
-    return re.findall(r"\w+", text.lower())
+    """Lowercase, split into words, drop common words, strip word endings.
+
+    The same function is used for the chunks and for the question, so words match.
+    """
+    words = re.findall(r"\w+", text.lower())
+    return [stem(word) for word in words if word not in STOP_WORDS]
 
 
 def reciprocal_rank_fusion(

@@ -11,7 +11,7 @@
 | v1-2-search-cli | constants.py, search.py + search_cli.py (vector search), answer.py + ask_cli.py (Gemini RAG answer, cites only used excerpts), google_api_key and llm_model settings, langchain-google-genai added | 2a a3d2ae4, 2b 63ed377, 2c e31fa2a |
 | v1-3-rag-eval | evals/rag_questions.jsonl (17 questions), scripts/eval_rag.py (hit rate@4, rank-1 rate, MRR), tests/test_eval_rag.py, baseline recorded | 595411a, 9b5e4cd |
 | v1-4-wrap-up | CLAUDE.md updated for v2 (scope, progress, baseline rule), NOTES.md row |a4d02dc|
-| v2-1-config-and-hybrid | 4 switches in Settings, rank-bm25 added, swaad/rag/retrieval.py (BM25 + RRF), eval `--hybrid` flag, tests/test_retrieval.py | (not committed yet) |
+| v2-1-config-and-hybrid | 4 switches in Settings, rank-bm25 added, swaad/rag/retrieval.py (BM25 + RRF), eval `--hybrid` flag, tests/test_retrieval.py | 006ce53, then word-cleaning fix (not committed yet) |
 
 ## Decisions in v2
 
@@ -20,7 +20,19 @@
 - v2-1: `search.py` is untouched. New `retrieve(query, k, hybrid=None)` in `retrieval.py` is the entry point; off = plain v1 `search()`. Only `eval_rag.py` uses it so far; `answer.py` and `search_cli.py` still call `search()`.
 - BM25 runs over the 48 chunks read back from Chroma (no second chunking). Tokenizer: lowercase `\w+` split. Chunks with BM25 score 0 are dropped.
 - RRF constant k=60. Chunks are matched by text (SearchResult has no id). Fused score is the RRF score, not comparable to the cosine score.
-- Hybrid eval at top 4 (17 questions): hit@4 88%, rank-1 53%, MRR 0.667 (misses rag005, rag017). Worse than the vector baseline: hit@4 100%, rank-1 82%, MRR 0.887 (reproduced with the switch off). Expected to be fixed by the reranker, which takes all 20 candidates; compare hybrid + rerank, not hybrid alone. HYBRID_SEARCH stays off by default.
+- First hybrid run (before the word-cleaning fix), top 4, 17 questions: hit@4 88%, rank-1 53%, MRR 0.667 (misses rag005, rag017). Worse than the vector baseline: hit@4 100%, rank-1 82%, MRR 0.887 (reproduced with the switch off). Expected to be fixed by the reranker, which takes all 20 candidates; compare hybrid + rerank, not hybrid alone. HYBRID_SEARCH stays off by default.
+- Why it was worse (checked on rag005, rag017, rag001): BM25 gave points for common words ("the", "it", "do", "you", "with") and for missing word endings ("city" vs "cities"), so wrong chunks scored well. RRF counts only rank, not confidence, so BM25's weak rank 1 voted as loudly as the vector's strong rank 1.
+- Fix in `tokenize` (same function for chunks and question, no new package): (1) drop common words (hand-written `STOP_WORDS`, includes "get" and "got"); (2) crude `stem`: ies->y, then strip ing / ed / es / s (keeps at least 3 letters).
+- Measured on the 17 questions (top 4):
+
+  | Mode | hit@4 | rank-1 | MRR | Misses |
+  |---|---|---|---|---|
+  | Vector only (v1 baseline, switch off) | 17/17 | 14/17 | 0.887 | none |
+  | Hybrid, before fix | 15/17 | 9/17 | 0.667 | rag005, rag017 |
+  | Hybrid, after fix | 17/17 | 13/17 | 0.833 | none |
+
+  Caveat: the word list and stemmer were chosen by looking at these same 17 questions, so the "after" numbers are optimistic. Hybrid alone is still below the vector baseline (MRR 0.833 vs 0.887); the 17 questions are mostly paraphrases, which suit vectors. Hybrid is judged fairly only together with the reranker (next session). Idea: add a few exact-term questions to the eval.
+- Not done (decided): weighting the lists (vector 2:1) gave about +0.025 MRR in an in-memory test only after the word fix; skipped. Lines "Chunks with BM25 score 0 are dropped" still apply.
 
 ## Decisions in v1-1
 

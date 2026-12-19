@@ -85,7 +85,7 @@ Used by the eval only so far. `search.py` is unchanged.
 1. `retrieve(query, k, hybrid)` decides the mode: `hybrid=None` reads `HYBRID_SEARCH` from settings, `True`/`False` overrides it.
 2. Off: it returns `search(query, k)`. Nothing else runs, so the result is the same as v1.
 3. On: `hybrid_candidates` asks vector search for 20 chunks, and loads all 48 chunks from Chroma once (`load_chunks`, cached).
-4. `bm25_search` splits every chunk and the query into lowercase words (`tokenize`), scores with BM25 and keeps the top 20 that share at least one word with the query.
+4. `tokenize` cleans text the same way for every chunk and for the query: lowercase, split into words, drop common words (`STOP_WORDS`), strip word endings (`stem`: cities -> city, delivering -> deliver). `bm25_search` scores the cleaned chunks with BM25 and keeps the top 20 that share at least one word with the cleaned query.
 5. `reciprocal_rank_fusion` gives each chunk 1/(60 + rank) from each list and adds them up. Chunks are matched by their text. Best total first; the score on each result is now this RRF score.
 6. `retrieve` keeps the first `k` of the merged list.
 
