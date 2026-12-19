@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     rerank: bool = False  # RERANK: cross-encoder reranks the 20 candidates, keeps 4
     rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"  # RERANK_MODEL overrides
     query_rewrite: bool = False  # QUERY_REWRITE (not built yet)
-    metadata_filter: bool = False  # METADATA_FILTER (not built yet)
+    metadata_filter: bool = False  # METADATA_FILTER: service / topic arguments take effect
 
 
 @lru_cache  # first call builds Settings, later calls return the same object

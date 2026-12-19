@@ -3,6 +3,8 @@
 search.py (v1 vector search) is barely changed. `retrieve()` is the new entry point:
 with HYBRID_SEARCH and RERANK both off it simply calls the v1 `search()`.
 With RERANK on, it takes 20 candidates and the cross-encoder keeps the best k.
+With METADATA_FILTER on, an explicit service / topic argument limits every search
+(vector and BM25) to chunks with that label; 'all' chunks always stay searchable.
 """
 
 import re
@@ -15,7 +17,13 @@ from swaad.config import get_settings
 from swaad.rag.chunking import ChunkMetadata
 from swaad.rag.rerank import Scorer, cross_encoder_score
 from swaad.rag.rerank import rerank as rerank_results  # the retrieve() argument is named rerank
-from swaad.rag.search import SearchResult, _get_collection, search
+from swaad.rag.search import (
+    SearchResult,
+    _get_collection,
+    allowed_services,
+    check_topic,
+    search,
+)
 
 CANDIDATES = 20  # how many chunks hybrid search returns (SPEC section 9)
 RRF_K = 60  # standard reciprocal-rank-fusion constant
@@ -66,6 +74,31 @@ def reciprocal_rank_fusion(
     return sorted(scores.items(), key=lambda item: item[1], reverse=True)
 
 
+def chunk_matches(
+    metadata: ChunkMetadata, service: str | None = None, topic: str | None = None
+) -> bool:
+    """Same rule as search.build_where, in Python (for BM25): True if the chunk passes."""
+    if service is not None and metadata.service not in allowed_services(service):
+        return False
+    if topic is not None and metadata.topic != check_topic(topic):
+        return False
+    return True
+
+
+def filter_chunks(
+    chunks: list[SearchResult], service: str | None = None, topic: str | None = None
+) -> list[SearchResult]:
+    """Keep only chunks that pass the filter. No filter given = all chunks."""
+    return [c for c in chunks if chunk_matches(c.metadata, service, topic)]
+
+
+def with_filter(vector_fn: VectorFn, service: str | None, topic: str | None) -> VectorFn:
+    """Vector function that always applies the filter. No filter = the function unchanged."""
+    if service is None and topic is None:
+        return vector_fn
+    return lambda query, n: vector_fn(query, n, service=service, topic=topic)  # type: ignore[call-arg]
+
+
 def load_chunks() -> list[SearchResult]:
     """Read all stored chunks from Chroma (the same chunks vector search uses)."""
     raw = _get_collection().get()  # documents + metadatas for every chunk
@@ -99,13 +132,18 @@ def hybrid_candidates(
     n: int = CANDIDATES,
     vector_fn: VectorFn = search,
     chunk_loader: ChunkLoader | None = None,
+    service: str | None = None,
+    topic: str | None = None,
 ) -> list[SearchResult]:
     """Vector top n + BM25 top n, merged by RRF, best n returned.
 
     The score on each result is the RRF score (not comparable to the cosine score).
+    service / topic filter BOTH lists. BM25 word weights are then computed on the
+    filtered chunks only.
     """
     chunks = chunk_loader() if chunk_loader else list(_cached_chunks())
-    vector_hits = vector_fn(query, n)
+    chunks = filter_chunks(chunks, service, topic)
+    vector_hits = with_filter(vector_fn, service, topic)(query, n)
     keyword_hits = bm25_search(query, chunks, n)
 
     # Chunks are identified by their text (SearchResult has no id).
@@ -125,22 +163,35 @@ def retrieve(
     vector_fn: VectorFn = search,
     chunk_loader: ChunkLoader | None = None,
     scorer: Scorer = cross_encoder_score,
+    service: str | None = None,
+    topic: str | None = None,
+    metadata_filter: bool | None = None,
 ) -> list[SearchResult]:
-    """Top k chunks. hybrid / rerank = None read the HYBRID_SEARCH / RERANK settings;
-    True/False overrides them.
+    """Top k chunks. hybrid / rerank / metadata_filter = None read the HYBRID_SEARCH /
+    RERANK / METADATA_FILTER settings; True/False overrides them.
+
+    service / topic only matter when the filter is on; with it off they are ignored
+    and the result is exactly what it was before v2-3.
     """
     settings = get_settings()
     use_hybrid = settings.hybrid_search if hybrid is None else hybrid
     use_rerank = settings.rerank if rerank is None else rerank
+    use_filter = settings.metadata_filter if metadata_filter is None else metadata_filter
+    if not use_filter:
+        service = topic = None
+    # hybrid_candidates applies the filter itself; the plain vector paths use this one
+    filtered_vector_fn = with_filter(vector_fn, service, topic)
 
     if use_rerank:
         # Take 20 candidates (hybrid or vector), let the cross-encoder pick the best k.
         if use_hybrid:
-            candidates = hybrid_candidates(query, CANDIDATES, vector_fn, chunk_loader)
+            candidates = hybrid_candidates(
+                query, CANDIDATES, vector_fn, chunk_loader, service, topic
+            )
         else:
-            candidates = vector_fn(query, CANDIDATES)
+            candidates = filtered_vector_fn(query, CANDIDATES)
         return rerank_results(query, candidates, k, scorer)
 
     if not use_hybrid:
-        return vector_fn(query, k)  # exactly v1
-    return hybrid_candidates(query, CANDIDATES, vector_fn, chunk_loader)[:k]
+        return filtered_vector_fn(query, k)  # no filter given = exactly v1
+    return hybrid_candidates(query, CANDIDATES, vector_fn, chunk_loader, service, topic)[:k]

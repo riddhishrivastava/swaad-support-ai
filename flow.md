@@ -70,10 +70,10 @@ Run with `uv run python -m scripts.ingest_docs`.
 
 ## 7. RAG eval (`scripts/eval_rag.py`)
 
-Run with `uv run python -m scripts.eval_rag`. Add `--hybrid` and/or `--rerank` to force those switches on (four modes: off, `--rerank`, `--hybrid`, `--hybrid --rerank`).
+Run with `uv run python -m scripts.eval_rag`. Add `--hybrid`, `--rerank` and/or `--filter` to force those switches on (`--filter` can be combined with the others).
 
 1. `load_questions` reads `evals/rag_questions.jsonl` line by line into `EvalQuestion` objects. A bad line fails with the file name and line number.
-2. The script prints which mode it runs, e.g. `Mode: hybrid (BM25 + vector) + rerank` (the flags or the `HYBRID_SEARCH` / `RERANK` settings decide). For each question, `retrieve(question, k=4, hybrid=..., rerank=...)` returns 4 chunks (flow 8). With both off that is exactly `search()` from flow 5. No LLM is called.
+2. The script prints which mode it runs, e.g. `Mode: hybrid (BM25 + vector) + rerank + service filter` (the flags or the `HYBRID_SEARCH` / `RERANK` / `METADATA_FILTER` settings decide). With the filter on it also prints how many questions have a `service` (the rest run unfiltered). For each question, `retrieve(question, k=4, hybrid=..., rerank=..., service=..., metadata_filter=...)` returns 4 chunks (flow 8); `service` is the question's own `service` value, used only when the filter is on. With both off that is exactly `search()` from flow 5. No LLM is called.
 3. `first_hit_rank` finds the 1-based position of the first chunk whose source is in `expected_sources`, or `None`.
 4. The script prints the rank (or `MISS`) per question.
 5. `summarize` turns all ranks into hit rate@4, rank-1 rate and MRR (a MISS counts as 0). Missed question ids are listed.
@@ -88,7 +88,8 @@ Used by the eval only so far. `search.py` only gained the optional `rerank_score
 4. `tokenize` cleans text the same way for every chunk and for the query: lowercase, split into words, drop common words (`STOP_WORDS`), strip word endings (`stem`: cities -> city, delivering -> deliver). `bm25_search` scores the cleaned chunks with BM25 and keeps the top 20 that share at least one word with the cleaned query.
 5. `reciprocal_rank_fusion` gives each chunk 1/(60 + rank) from each list and adds them up. Chunks are matched by their text. Best total first; the score on each result is now this RRF score.
 6. Hybrid on, rerank off: `retrieve` keeps the first `k` of the merged list.
-7. Rerank on: `retrieve` takes 20 candidates (`search(query, 20)`, or `hybrid_candidates` if hybrid is on). `rerank()` gives the question and the 20 chunk texts to the scorer. The real scorer, `cross_encoder_score`, loads `cross-encoder/ms-marco-MiniLM-L-6-v2` once (`lru_cache`, downloads on the first run) and scores each (question, chunk) pair. Each chunk is copied with `rerank_score` set (`score` is unchanged), the list is sorted best first, and the top `k` are returned. An empty candidate list returns `[]` without loading the model.
+7. Metadata filter (`METADATA_FILTER`, or `metadata_filter=True`): `retrieve` also takes `service` / `topic`. With the switch off they are ignored. With it on and a value given: vector search passes a Chroma `where` (`build_where`: service `food` becomes service IN (food, all); topic is an exact match; both = AND), and BM25 first drops chunks that fail `chunk_matches` (the same rule in Python). So the 28 general (`all`) chunks stay searchable. An unknown label raises `ValueError`.
+8. Rerank on: `retrieve` takes 20 candidates (`search(query, 20)`, or `hybrid_candidates` if hybrid is on). `rerank()` gives the question and the 20 chunk texts to the scorer. The real scorer, `cross_encoder_score`, loads `cross-encoder/ms-marco-MiniLM-L-6-v2` once (`lru_cache`, downloads on the first run) and scores each (question, chunk) pair. Each chunk is copied with `rerank_score` set (`score` is unchanged), the list is sorted best first, and the top `k` are returned. An empty candidate list returns `[]` without loading the model.
 
 ## 9. Tests
 
@@ -105,3 +106,4 @@ Run with `uv run pytest`.
 9. `tests/test_eval_rag.py` tests the scoring functions and the JSONL loader with plain lists. No model, no Chroma. It also checks that every expected file exists in `data/help_docs/`.
 10. `tests/test_retrieval.py` tests `tokenize`, RRF, `bm25_search`, `hybrid_candidates` and `retrieve` with fake chunks and fake vector search. No model, no key, no Chroma.
 11. `tests/test_rerank.py` tests `rerank` and `retrieve` with a fake scorer: rerank off equals v1 and never calls the scorer, rerank on asks for 20 candidates and returns 4 in score order, hybrid + rerank caps at 20, and the four eval mode names. No model.
+12. `tests/test_metadata_filter.py` tests `build_where`, the Python filter rule, BM25 / hybrid filtering, `retrieve` with the switch off (vector function called exactly as before) and on, the eval `service` field and mode name, and that the label constants match the real help-doc front matter. No model, no key, no Chroma.

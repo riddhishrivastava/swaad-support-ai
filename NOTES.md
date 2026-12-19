@@ -12,7 +12,8 @@
 | v1-3-rag-eval | evals/rag_questions.jsonl (17 questions), scripts/eval_rag.py (hit rate@4, rank-1 rate, MRR), tests/test_eval_rag.py, baseline recorded | 595411a, 9b5e4cd |
 | v1-4-wrap-up | CLAUDE.md updated for v2 (scope, progress, baseline rule), NOTES.md row |a4d02dc|
 | v2-1-config-and-hybrid | 4 switches in Settings, rank-bm25 added, swaad/rag/retrieval.py (BM25 + RRF), eval `--hybrid` flag, tests/test_retrieval.py | 006ce53, 89d51b9 |
-| v2-2-rerank | swaad/rag/rerank.py (cross-encoder), `rerank` + `scorer` arguments in `retrieve()`, `rerank_score` on `SearchResult`, `rerank_model` setting, eval `--rerank` flag and mode line, tests/test_rerank.py | |
+| v2-2-rerank | swaad/rag/rerank.py (cross-encoder), `rerank` + `scorer` arguments in `retrieve()`, `rerank_score` on `SearchResult`, `rerank_model` setting, eval `--rerank` flag and mode line, tests/test_rerank.py | 73d6351 |
+| v2-3-metadata-filter | optional `service` / `topic` filter in `search()` (`build_where`) and `retrieve()` (BM25 side: `chunk_matches`, `filter_chunks`), label constants in constants.py, `metadata_filter` switch used, optional `service` per eval question (9 of 17), eval `--filter` flag, tests/test_metadata_filter.py | |
 
 ## Decisions in v2
 
@@ -53,6 +54,27 @@
 - Result: the reranker did NOT beat the baseline. Vector only to `--rerank`: better on rag008 (4 to 3) and rag009 (2 to 1); worse on rag005 (1 to 4), rag011 (1 to 2) and rag012 (1 to 4). Hybrid + rerank equals vector + rerank in score, because the reranker sees almost the same 20 chunks.
 - Likely reason (not tested): the 17 questions are customer-style paraphrases, but the MS MARCO cross-encoder was trained on web-search queries and only sees the chunk text, not its title or heading. Not tuned in this session. Ideas for later: add the title/heading to the text the reranker reads, or compare other rerankers (would need your OK).
 - RERANK and HYBRID_SEARCH stay off by default.
+- Title experiment (tried, then reverted): the reranker read "title - heading + text" instead of the plain chunk text. Result: hit@4 94%, rank-1 13/17, MRR 0.824, worse than the baseline 0.887. Reverted. On this eval, plain vector search is the best mode.
+
+## Decisions in v2-3
+
+- Real labels in the 48 chunks: `service` = `all` (28 chunks, 8 docs), `food` (6), `instamart` (9). `topic` = refunds 17, account 7, cancellation 7, payments 5, delivery 5, quality 3. The "general" label is `all`. Lists of valid values: `VALID_SERVICES`, `VALID_TOPICS` in constants.py; a test checks them against the help-doc front matter.
+- `service="food"` keeps `food` AND `all` chunks (same for instamart), so shared refund / payment / fee docs stay searchable. `service="all"` means only `all`. `topic` is an exact match, no fallback. Both given = AND. Unknown value raises `ValueError`.
+- Explicit arguments only (no guessing from keywords). `search(query, k, service, topic)` builds a Chroma `where`; `retrieve(..., service, topic, metadata_filter=None)` reads `METADATA_FILTER`. Switch off: service / topic are ignored (even invalid ones) and the vector function is called exactly as before.
+- BM25: chunks are filtered first, so BM25 word weights come from the filtered chunks only. Hybrid and rerank paths both get filtered candidates.
+- Eval: new optional `service` per question. Rule fixed before looking at results: a question gets a service only if the sentence itself names it. 9 of 17: rag001, rag008, rag006, rag009, rag012 = food; rag004, rag010, rag011, rag014 = instamart. rag005 skipped ("paneer" could be either). `--filter` forces the switch on and prints `Filtered questions: 9 of 17`; unlabelled questions run unfiltered. Topic is not in the eval (it would be guessing).
+- Results (17 questions, top 4):
+
+  | Mode | hit@4 | rank-1 | MRR |
+  |---|---|---|---|
+  | Vector only (baseline, filter off) | 17/17 | 14/17 | 0.887 |
+  | `--filter` | 17/17 | 15/17 | 0.941 |
+  | `--hybrid --filter` | 17/17 | 14/17 | 0.892 |
+  | `--rerank --filter` | 17/17 | 12/17 | 0.824 |
+  | `--hybrid --rerank --filter` | 17/17 | 12/17 | 0.824 |
+
+- What changed with `--filter` (vector only): rag001 3 to 2, rag008 4 to 2, rag009 2 to 1; nothing got worse. Caveat: the filter gives this only because the question text names the service; a wrong service from the receptionist would hide the right doc (except `all` docs). Only 9 questions are filtered, so treat the gain as indicative.
+- METADATA_FILTER stays off by default. `answer.py` and `search_cli.py` do not use `retrieve()` yet.
 
 ## Decisions in v1-1
 

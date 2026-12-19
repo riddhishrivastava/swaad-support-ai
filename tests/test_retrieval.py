@@ -178,6 +178,7 @@ def test_retrieve_reads_setting_when_hybrid_is_none(monkeypatch: pytest.MonkeyPa
     class FakeSettings:
         hybrid_search = False
         rerank = False  # retrieve() now reads this setting too
+        metadata_filter = False
 
     monkeypatch.setattr(retrieval, "get_settings", lambda: FakeSettings())
     results = retrieve(

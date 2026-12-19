@@ -9,7 +9,13 @@ from sentence_transformers import SentenceTransformer
 
 from swaad.config import get_settings
 from swaad.rag.chunking import ChunkMetadata
-from swaad.rag.constants import CHROMA_DIR, COLLECTION_NAME
+from swaad.rag.constants import (
+    CHROMA_DIR,
+    COLLECTION_NAME,
+    GENERAL_SERVICE,
+    VALID_SERVICES,
+    VALID_TOPICS,
+)
 
 # SPEC does not say how to embed queries. The bge-v1.5 authors recommend this
 # prefix for short questions searching longer passages. Documents get no prefix
@@ -61,12 +67,48 @@ def to_results(raw: dict[str, Any]) -> list[SearchResult]:
     ]
 
 
-def search(query: str, k: int = 4) -> list[SearchResult]:
-    """Return the k chunks closest in meaning to the query."""
+def allowed_services(service: str) -> list[str]:
+    """Services a filter keeps: the one asked for, plus the general 'all' chunks."""
+    if service not in VALID_SERVICES:
+        raise ValueError(f"Unknown service '{service}'. Valid: {sorted(VALID_SERVICES)}")
+    return sorted({service, GENERAL_SERVICE})  # service="all" gives just ["all"]
+
+
+def check_topic(topic: str) -> str:
+    """Return the topic if it is a real label, else raise ValueError."""
+    if topic not in VALID_TOPICS:
+        raise ValueError(f"Unknown topic '{topic}'. Valid: {sorted(VALID_TOPICS)}")
+    return topic
+
+
+def build_where(service: str | None = None, topic: str | None = None) -> dict[str, Any] | None:
+    """Chroma 'where' clause for the filter; None means no filter at all."""
+    conditions: list[dict[str, Any]] = []
+    if service is not None:
+        conditions.append({"service": {"$in": allowed_services(service)}})
+    if topic is not None:
+        conditions.append({"topic": check_topic(topic)})
+    if not conditions:
+        return None
+    return conditions[0] if len(conditions) == 1 else {"$and": conditions}  # Chroma wants $and for 2+
+
+
+def search(
+    query: str, k: int = 4, service: str | None = None, topic: str | None = None
+) -> list[SearchResult]:
+    """Return the k chunks closest in meaning to the query.
+
+    service / topic (optional) keep only chunks with that label; for service, the
+    general 'all' chunks are kept too. With neither given this is exactly v1.
+    """
+    where = build_where(service, topic)  # validate before the slow model load
     collection = _get_collection()
     vector = _get_model().encode(
         QUERY_PREFIX + query,
         normalize_embeddings=True,  # same as ingestion
     )
-    raw = collection.query(query_embeddings=[vector.tolist()], n_results=k)
+    if where is None:
+        raw = collection.query(query_embeddings=[vector.tolist()], n_results=k)
+    else:
+        raw = collection.query(query_embeddings=[vector.tolist()], n_results=k, where=where)
     return to_results(raw)

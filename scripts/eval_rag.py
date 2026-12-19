@@ -4,7 +4,9 @@ Run with: uv run python -m scripts.eval_rag                   (uses the .env set
           uv run python -m scripts.eval_rag --rerank          (forces reranking on)
           uv run python -m scripts.eval_rag --hybrid          (forces hybrid search on)
           uv run python -m scripts.eval_rag --hybrid --rerank (both on)
-Questions live in evals/rag_questions.jsonl (one JSON object per line).
+          uv run python -m scripts.eval_rag --filter          (forces the metadata filter on)
+Questions live in evals/rag_questions.jsonl (one JSON object per line). A question may
+have a "service" value; it is only used when the filter is on.
 """
 
 import json
@@ -27,6 +29,7 @@ class EvalQuestion(BaseModel):
     id: str
     question: str
     expected_sources: list[str]  # a hit means ANY of these files is found
+    service: str | None = None  # set only if the question itself names the service
     note: str = ""
 
 
@@ -88,31 +91,52 @@ def format_rank(rank: int | None, k: int = TOP_K) -> str:
     return str(rank) if is_hit(rank, k) else "MISS"
 
 
-def mode_name(hybrid: bool, rerank: bool) -> str:
+def mode_name(hybrid: bool, rerank: bool, metadata_filter: bool = False) -> str:
     """Readable name of the search mode, for the first line of the output."""
     first = "hybrid (BM25 + vector)" if hybrid else "vector only (v1)"
-    return first + (" + rerank" if rerank else "")
+    name = first + (" + rerank" if rerank else "")
+    return name + (" + service filter" if metadata_filter else "")
+
+
+def question_service(item: EvalQuestion, metadata_filter: bool) -> str | None:
+    """The service to filter this question by; None when the filter is off or unset."""
+    return item.service if metadata_filter else None
 
 
 def main() -> None:
-    # --hybrid / --rerank force a switch on, without editing .env
+    # --hybrid / --rerank / --filter force a switch on, without editing .env
     args = sys.argv[1:]
     hybrid = True if "--hybrid" in args else None  # None = use the setting
     rerank = True if "--rerank" in args else None
+    metadata_filter = True if "--filter" in args else None
     settings = get_settings()
     use_hybrid = settings.hybrid_search if hybrid is None else hybrid
     use_rerank = settings.rerank if rerank is None else rerank
-    print(f"Mode: {mode_name(use_hybrid, use_rerank)}\n")
+    use_filter = settings.metadata_filter if metadata_filter is None else metadata_filter
     questions = load_questions()
+    print(f"Mode: {mode_name(use_hybrid, use_rerank, use_filter)}")
+    if use_filter:
+        filtered = sum(1 for q in questions if q.service)
+        print(f"Filtered questions: {filtered} of {len(questions)} (the rest run unfiltered)")
+    print()
     ranks: list[int | None] = []
     try:
         for item in questions:
-            results = retrieve(item.question, k=TOP_K, hybrid=hybrid, rerank=rerank)
+            service = question_service(item, use_filter)
+            results = retrieve(
+                item.question,
+                k=TOP_K,
+                hybrid=hybrid,
+                rerank=rerank,
+                service=service,
+                metadata_filter=use_filter,
+            )
             found = [result.metadata.source for result in results]
             rank = first_hit_rank(item.expected_sources, found)
             ranks.append(rank)
             expected = ", ".join(item.expected_sources)
-            print(f"{item.id}  rank: {format_rank(rank):<4}  expected: {expected}")
+            tag = f"  [service={service}]" if service else ""
+            print(f"{item.id}  rank: {format_rank(rank):<4}  expected: {expected}{tag}")
             print(f"       {item.question}")
     except CollectionNotFoundError:
         raise SystemExit(
