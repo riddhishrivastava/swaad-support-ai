@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from swaad.db.models import (
     Base,
@@ -54,7 +55,11 @@ def add_order(
 @pytest.fixture
 def db_session() -> Iterator[Session]:
     """A fresh in-memory database with 7 tables and a few rows, for each test."""
-    engine = create_engine("sqlite://")  # no file, lives only in memory
+    # No file, lives only in memory. StaticPool + check_same_thread=False: the agent runs
+    # tools in a worker thread, which must see the same in-memory database.
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
     Base.metadata.create_all(engine)
     with Session(engine) as session:
         session.add_all(

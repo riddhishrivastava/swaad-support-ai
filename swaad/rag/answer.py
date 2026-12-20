@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from swaad.config import get_settings
+from swaad.llm import MissingApiKeyError, get_llm  # MissingApiKeyError is re-exported here
 from swaad.rag.retrieval import retrieve
 from swaad.rag.search import SearchResult
 
@@ -48,10 +49,6 @@ LLMFn = Callable[[str, str], LLMReply]
 SearchFn = Callable[..., list[SearchResult]]  # called as (question, k) or (question, k, service=...)
 
 
-class MissingApiKeyError(Exception):
-    """GOOGLE_API_KEY or LLM_MODEL is not set in .env."""
-
-
 class Answer(BaseModel):
     """The reply plus the help-doc files it was based on."""
 
@@ -91,15 +88,7 @@ def _check_settings() -> None:
 
 def call_gemini(system_prompt: str, user_prompt: str) -> LLMReply:
     """Send the prompts to Gemini and return its structured reply. The only network call."""
-    # Imported here so tests and the other scripts don't pay the import cost.
-    from langchain_google_genai import ChatGoogleGenerativeAI
-
-    settings = get_settings()
-    model = ChatGoogleGenerativeAI(
-        model=settings.llm_model,
-        google_api_key=settings.google_api_key,
-        temperature=0,  # asks for repeatable answers; some Gemini models ignore it
-    )
+    model = get_llm()  # the one factory (swaad/llm.py)
     structured = model.with_structured_output(LLMReply)  # Gemini fills in the LLMReply fields
     return structured.invoke([("system", system_prompt), ("human", user_prompt)])
 

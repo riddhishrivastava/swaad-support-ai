@@ -127,6 +127,18 @@ Plain functions, not called by any agent yet. The caller passes `session` and `c
 5. `create_handoff` trims and checks the text (blank or too long = error), reuses an open handoff of the same thread and customer, otherwise inserts a `handoffs` row (`status="open"`, `order_id` NULL).
 6. `scripts/tools_cli.py <customer_id> <order_id> [reason]`: as flow 10 step 7; with a reason it also prints `check_refund_eligibility`, still inside `SET TRANSACTION READ ONLY`.
 
+## 10c. The support agent (`swaad/llm.py`, `swaad/agents/`, `scripts/agent_cli.py`)
+
+Run with `uv run python -m scripts.agent_cli C0007`.
+
+1. `agent_cli` reads the customer id from the command line (this plays the role of the session), calls `get_llm()` and opens a database session (flow 2). `get_llm` reads `GOOGLE_API_KEY` / `LLM_MODEL` (flow 1) and raises `MissingApiKeyError` if one is empty. A customer id that is not in the database stops the script.
+2. `build_support_agent(llm, session, customer_id, thread_id)` makes a `ToolContext` (it holds the four hidden values), calls `build_tools` and passes the 8 tools, the model and `SYSTEM_PROMPT` to `create_agent`.
+3. Each user line goes to `agent.invoke({"messages": [...]})`. The model answers in text, or asks for a tool with arguments.
+4. The agent runs the tool function. Only the LLM-visible arguments come from the model (Pydantic checks them; extra fields are dropped). Our inner function adds `session`, `customer_id`, `thread_id` and `now` and calls the real tool (flows 10 and 10b) through `ToolContext.run`.
+5. `run` takes a lock, calls the tool, then: write tool + success = `commit()`; `ToolError` or exception = `rollback()`. The result goes back to the model as JSON text. For `check_refund_eligibility`, `hide_review_reason` first replaces the explanation with "This needs a team member's review." when `needs_human` is true.
+6. The model may call more tools (up to 12 steps), then writes the final reply. `reply_text` takes the text of the last message.
+7. `agent_cli` prints it and appends the user and assistant texts to its list, which is sent again next turn.
+
 ## 11. Tests
 
 Run with `uv run pytest`.
@@ -147,3 +159,4 @@ Run with `uv run pytest`.
 14. `tests/test_refund_rules.py` has two parts. Part 1 (helpers, input models with naive-datetime rejection, settings defaults) passes. Part 2 tests `check_refund_eligibility` (boundaries, items, cancellation, the 5 limits and their order). No database.
 15. `tests/conftest.py` gives the fixture `db_session`: a fresh in-memory SQLite database with the 7 tables and a few rows (C0007, C0008, rider D001, orders O100231-O100233 and O100500), plus `add_order()` and a fixed `NOW`. `tests/test_tools_common.py`, `test_tools_orders.py` and `test_tools_help_docs.py` use it (help-docs tests use a fake `retrieve_fn`). No Postgres, no model, no Gemini.
 16. `tests/test_tools_refunds.py` (loader, check, `issue_refund`: double refund, ownership, pending rows, zero amount, messages), `test_tools_cancel.py` (paid, COD, pending, refused statuses, ownership, twice), `test_tools_handoff.py` (row, reuse, limits) and `test_tools_signatures.py` (exact LLM-visible arguments of all 8 tools, no amount / method, `TypeError` on an extra amount). Each write test also proves the tool does not commit (`rollback()` removes the rows). Same in-memory SQLite, no Gemini.
+17. `tests/fake_llm.py` is a fake chat model that replays scripted replies (text or tool calls). `tests/test_agent_tools.py` checks the wrapper (hidden arguments, commit after `issue_refund` / `cancel_order`, rollback on `ToolError` and on an exception, read tools never commit, neutral review text). `tests/test_agent_flow.py` runs scripted refund, failed-refund and handoff chats and checks the system prompt. `tests/test_llm.py` checks `get_llm` (missing key, lite fallback) without building a real model. The test database uses `StaticPool` so the agent's worker thread sees the same data.

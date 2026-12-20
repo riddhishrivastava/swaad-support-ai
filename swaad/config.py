@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     # Empty defaults so v0/ingestion/search work without a key; answer.py checks them.
     google_api_key: str = ""  # GOOGLE_API_KEY
     llm_model: str = ""  # LLM_MODEL, a Gemini Flash model name
+    llm_model_lite: str = ""  # LLM_MODEL_LITE: cheaper model; empty = use llm_model
     # v2 switches (SPEC section 9). Defaults chosen from the eval results (see NOTES.md):
     # hybrid and rerank scored below plain vector search, so they are off.
     hybrid_search: bool = False  # HYBRID_SEARCH: BM25 + vector, merged (MRR 0.833 vs 0.887)
