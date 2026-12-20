@@ -94,7 +94,7 @@ Used by the eval only so far. `search.py` only gained the optional `rerank_score
 
 ## 9. Refund rules (`swaad/rules/refunds.py`)
 
-Pure Python, no database, no LLM. Not called by anything yet (the tool comes in v3-3).
+Pure Python, no database, no LLM. Not called by any tool yet (the tool comes in v3-4).
 
 1. The caller builds `OrderData`, `ItemData` and `PastRefund` objects from database rows. Their datetimes must have a timezone (`AwareDatetime`), or pydantic rejects them.
 2. `late_delay_tier(delay)` sorts a delay into `none` (15:00 or less), `flat` (up to 30:00) or `half` (more than 30:00). `late_refund_amount_paise` turns that into 0, 5000 or `subtotal // 2`.
@@ -104,7 +104,19 @@ Pure Python, no database, no LLM. Not called by anything yet (the tool comes in 
 6. `check_refund_eligibility(...)` will combine these with the 5 limits (ownership, duplicate, order total, abuse, Rs 500). It is a stub (`NotImplementedError`) until v3-2.
 7. The three limits come from `Settings` (flow 1): `max_auto_refund_paise`, `abuse_refund_count`, `abuse_window_days`.
 
-## 10. Tests
+## 10. Read tools (`swaad/tools/`)
+
+Plain functions, not called by any agent yet. They only read the database.
+
+1. The caller (later the agent wrapper, now `tools_cli` or a test) passes a `Session` and the `customer_id` from the session. The LLM never supplies either.
+2. `get_order` and `track_rider` call `find_order_for_customer` (`common.py`): it cleans the id (trim, uppercase) and runs one query with `id` AND `customer_id`. No row (missing or someone else's) returns `ToolError(NOT_FOUND_MESSAGE)`; a blank id returns a different message.
+3. `get_order` then loads the order's refunds and builds an `OrderDetail` (items, refunds, money in paise, every datetime made timezone-aware by `as_utc`).
+4. `track_rider` checks the status. Not `out_for_delivery` gives a message for that status; no rider gives a message; otherwise `RiderTracking` with `minutes_away = max(1, ceil(minutes until promised_at))`.
+5. `list_my_orders` checks the status against `ORDER_STATUSES`, clamps `limit` to 1-20, and returns this customer's orders newest first.
+6. `search_help_docs(query, service, topic)` rejects a blank query, calls `retrieve(query, k=4, service=, topic=)` (flow 8) and maps hits to `HelpChunk` (title, source, heading, text). `ValueError` (bad label) and `CollectionNotFoundError` become `ToolError`.
+7. `scripts/tools_cli.py <customer_id> <order_id>`: opens a session (flow 2), runs `SET TRANSACTION READ ONLY`, calls `get_order` and `track_rider`, prints both as JSON. A database error prints only the exception class name.
+
+## 11. Tests
 
 Run with `uv run pytest`.
 
@@ -121,4 +133,5 @@ Run with `uv run pytest`.
 11. `tests/test_rerank.py` tests `rerank` and `retrieve` with a fake scorer: rerank off equals v1 and never calls the scorer, rerank on asks for 20 candidates and returns 4 in score order, hybrid + rerank caps at 20, and the four eval mode names. No model.
 12. `tests/test_metadata_filter.py` tests `build_where`, the Python filter rule, BM25 / hybrid filtering, `retrieve` with the switch off (vector function called exactly as before) and on, the eval `service` field and mode name, and that the label constants match the real help-doc front matter. No model, no key, no Chroma.
 13. `tests/test_cli_wiring.py` tests that `answer_question` calls the search function exactly like v1 without a service and passes `service` with one, that `retrieve` is the default, that `retrieve` with the filter off ignores a service, and `split_service_flag` (both flag forms, no flag, bad or missing value). No model, no key, no Chroma.
-14. `tests/test_refund_rules.py` has two parts. Part 1 (helpers, input models with naive-datetime rejection, settings defaults) passes. Part 2 tests `check_refund_eligibility` (boundaries, items, cancellation, the 5 limits and their order) and fails with `NotImplementedError` until the body is written in v3-2. No database.
+14. `tests/test_refund_rules.py` has two parts. Part 1 (helpers, input models with naive-datetime rejection, settings defaults) passes. Part 2 tests `check_refund_eligibility` (boundaries, items, cancellation, the 5 limits and their order). No database.
+15. `tests/conftest.py` gives the fixture `db_session`: a fresh in-memory SQLite database with the 7 tables and a few rows (C0007, C0008, rider D001, orders O100231-O100233 and O100500), plus `add_order()` and a fixed `NOW`. `tests/test_tools_common.py`, `test_tools_orders.py` and `test_tools_help_docs.py` use it (help-docs tests use a fake `retrieve_fn`). No Postgres, no model, no Gemini.

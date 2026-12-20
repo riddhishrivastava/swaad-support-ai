@@ -17,6 +17,18 @@
 | v2-4-wrap-up | `answer_question`, `ask_cli`, `search_cli` use `retrieve()`; `--service` flag (`scripts/cli_args.py`); `METADATA_FILTER` default on; deferred items and eval table in NOTES.md; CLAUDE.md for v3; tests/test_cli_wiring.py |298d979 |
 | v3-1-rules-setup | 3 refund-limit settings, `swaad/rules/refunds.py` (RefundDecision, input models, 5 pure helpers, `check_refund_eligibility` stub), `tests/test_refund_rules.py` (43 pass, 39 wait for the body) | d4b032c |
 | v3-2-check-refund-eligibility | `check_refund_eligibility` stages 1-2 in `swaad/rules/refunds.py`: guards (naive `now`, ownership), late-delivery path, missing/wrong item path, cancellation path. Stage 3 (the five limits) left as TODO comments for the user | 0632c6e, b76f438 |
+| v3-3-read-tools | `swaad/tools/` (`common.py` shared lookup + `ToolError`, `orders.py` list_my_orders / get_order / track_rider, `help_docs.py` search_help_docs), `scripts/tools_cli.py` (read-only real-DB check), `tests/conftest.py` (in-memory SQLite), 3 tool test files (38 tests) | (not committed yet) |
+
+## Decisions in v3-3
+
+- **Plain functions, wrapped later.** Each tool takes `session` and `customer_id` from our code; the LLM-visible arguments are only `order_id`, `limit`, `status`, `query`, `service`, `topic`. The LangChain wrapper that hides `session` / `customer_id` comes in a later v3 session.
+- **Errors are values, not exceptions:** every tool returns `Result | ToolError(error="...")`.
+- **One lookup for ownership:** `find_order_for_customer` in `common.py` runs `WHERE id = ... AND customer_id = ...`. A missing order and someone else's order both give `NOT_FOUND_MESSAGE` ("I couldn't find that order on your account."). `get_order` and `track_rider` use it; v3-4 tools must too.
+- Order ids are trimmed and uppercased. `list_my_orders` limit is clamped to 1-20 (default 5); a bad status returns the valid list.
+- `track_rider`: only `out_for_delivery` returns a rider. ETA is simulated: `max(1, ceil(minutes until promised_at))`, no destination coordinates exist. Rider phone is not returned. Naive `now` raises `ValueError`.
+- `search_help_docs(query, service, topic, retrieve_fn=retrieve)`: `k` fixed at 4, no score in the result, bad labels / missing index become `ToolError`, no hits = empty list.
+- **Tests use in-memory SQLite** (`tests/conftest.py`, fixture `db_session`, fixed `NOW`). SQLite returns naive datetimes, so `as_utc()` stamps UTC on every datetime the tools read. Postgres is not needed to run the tests. Real Postgres behaviour is checked by hand with `scripts/tools_cli.py` (it runs inside `SET TRANSACTION READ ONLY`).
+- Real database: O100231 is C0007's, Gurgaon, `delivered` (so `track_rider` says delivered), no refunds yet. Seed order ids for manual checks: O100001 (C0100, someone else's for C0007), O100005 (C0020, `out_for_delivery`, rider assigned).
 
 ## Decisions in v3-1
 
