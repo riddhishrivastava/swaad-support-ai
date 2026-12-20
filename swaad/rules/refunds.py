@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel
 
-from swaad.config import Settings
+from swaad.config import Settings, get_settings
 
 # --- Constants from SPEC section 6 (the three limits live in Settings instead) ---
 LATE_FLAT_REFUND_PAISE = 5000  # Rs 50 for 15-30 min late
@@ -153,6 +153,87 @@ def choose_refund_method(
     return "original_payment"  # missing_item / wrong_item
 
 
+def _apply_limits(
+    decision: RefundDecision,
+    customer_id: str,
+    order: OrderData,
+    past_refunds: list[PastRefund],
+    item_id: str | None,
+    now: AwareDatetime,
+    settings: Settings | None,
+) -> RefundDecision:
+    """Limits 2-5 (limit 1, ownership, is checked at the top of the main function).
+
+    Takes a decision that is already eligible and returns it unchanged,
+    turned into "not eligible" (limits 2, 3) or marked needs_human (limits 4, 5).
+    """
+    # Amount 0 (e.g. a COD cancellation) moves no money: nothing for the limits to protect
+    if decision.amount_paise == 0:
+        return decision
+
+    if settings is None:
+        settings = get_settings()
+
+    # Only approved and pending refunds count; a rejected one never blocks or counts
+    active = [r for r in past_refunds if r.status in ("approved", "pending_approval")]
+
+    # Limit 2: duplicate (same order, reason and item; None matches None)
+    for r in active:
+        if (
+            r.order_id == order.id
+            and r.reason == decision.reason
+            and r.item_id == item_id
+        ):
+            return decision.model_copy(
+                update={
+                    "eligible": False,
+                    "amount_paise": 0,
+                    "method": "none",
+                    "needs_human": False,
+                    "explanation": "A refund for this was already requested, so I cannot create another one.",
+                }
+            )
+
+    # Limit 3: refunds on this order (all reasons) plus this one must not exceed the total
+    already_refunded = sum(r.amount_paise for r in active if r.order_id == order.id)
+    if already_refunded + decision.amount_paise > order.total_paise:
+        return decision.model_copy(
+            update={
+                "eligible": False,
+                "amount_paise": 0,
+                "method": "none",
+                "needs_human": False,
+                "explanation": "Together with earlier refunds, this would be more than the order total, so I cannot refund it.",
+            }
+        )
+
+    # Limit 4: abuse. Earlier refunds of THIS customer in the window (all orders)
+    window_start = now - timedelta(days=settings.abuse_window_days)
+    recent_count = sum(
+        1 for r in active if r.customer_id == customer_id and r.created_at >= window_start
+    )
+    if recent_count >= settings.abuse_refund_count:
+        return decision.model_copy(
+            update={
+                "needs_human": True,
+                "explanation": decision.explanation
+                + " There have been many recent refund requests on this account, so a human must review it.",
+            }
+        )
+
+    # Limit 5: big amount (exactly the limit is still automatic)
+    if decision.amount_paise > settings.max_auto_refund_paise:
+        return decision.model_copy(
+            update={
+                "needs_human": True,
+                "explanation": decision.explanation
+                + " The amount is above the automatic limit, so a human must approve it.",
+            }
+        )
+
+    return decision
+
+
 # --- TODO for me (v3-2) ---
 def check_refund_eligibility(
     customer_id: str,
@@ -253,14 +334,15 @@ def check_refund_eligibility(
                 needs_human=False,
                 explanation="The order was delivered within 15 minutes of the promised time, so no late refund applies.",
             )
-        return RefundDecision(
+        decision = RefundDecision(
             eligible=True,
             amount_paise=late_refund_amount_paise(delay, order.subtotal_paise),
             reason=reason,
             method=choose_refund_method(reason, is_premium, order.payment_method),
-            needs_human=False,  # TODO: later stage (limits 2-5)
+            needs_human=False,
             explanation="The order was delivered late, so a late-delivery refund applies.",
         )
+        return _apply_limits(decision, customer_id, order, past_refunds, item_id, now, settings)
 
     # Block 4: missing or wrong item
     if reason in ("missing_item", "wrong_item"):
@@ -308,9 +390,7 @@ def check_refund_eligibility(
                 needs_human=False,
                 explanation=f"Our records do not show this item as {expected_status}, so I cannot refund it.",
             )
-        # TODO (stage 3, user): the five limits go here, before this return
-        # (duplicate, order total, abuse, Rs 500 limit)
-        return RefundDecision(
+        decision = RefundDecision(
             eligible=True,
             amount_paise=item_refund_amount_paise(item),
             reason=reason,
@@ -318,6 +398,7 @@ def check_refund_eligibility(
             needs_human=False,
             explanation="The item was not delivered correctly, so a refund for the item applies.",
         )
+        return _apply_limits(decision, customer_id, order, past_refunds, item_id, now, settings)
 
     # Block 5: cancellation
     if reason == "cancellation":
@@ -331,9 +412,7 @@ def check_refund_eligibility(
                 needs_human=False,
                 explanation=cancel.explanation,
             )
-        # TODO (stage 3, user): the five limits go here, before this return
-        # (duplicate, order total, abuse, Rs 500 limit)
-        return RefundDecision(
+        decision = RefundDecision(
             eligible=True,
             amount_paise=cancel.refund_paise,  # 0 for COD
             reason=reason,
@@ -341,6 +420,7 @@ def check_refund_eligibility(
             needs_human=False,
             explanation=cancel.explanation,
         )
+        return _apply_limits(decision, customer_id, order, past_refunds, item_id, now, settings)
 
     # Unreachable while Reason has only four values; keeps the function total
     raise ValueError(f"unknown reason: {reason}")

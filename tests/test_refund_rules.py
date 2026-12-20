@@ -459,3 +459,17 @@ def test_duplicate_wins_over_abuse() -> None:
 def test_naive_now_is_rejected() -> None:
     with pytest.raises(ValueError):
         check(now=datetime(2026, 12, 20, 12, 0))  # no timezone
+
+
+# --- Amount 0: the limits are skipped ---
+def test_cod_cancellation_is_not_flagged_even_with_many_recent_refunds() -> None:
+    order = make_order(status="placed", delivered_at=None, payment_method="cod")
+    d = check(order, reason="cancellation", past_refunds=other_orders(3))  # 3 = abuse limit
+    assert (d.eligible, d.amount_paise, d.needs_human) == (True, 0, False)
+
+
+def test_cod_cancellation_is_not_refused_by_a_matching_past_refund() -> None:
+    order = make_order(status="placed", delivered_at=None, payment_method="cod")
+    earlier = past(order_id=order.id, reason="cancellation", amount_paise=0)  # same order, reason, item
+    d = check(order, reason="cancellation", past_refunds=[earlier])
+    assert (d.eligible, d.amount_paise, d.needs_human) == (True, 0, False)
