@@ -94,7 +94,7 @@ Used by the eval only so far. `search.py` only gained the optional `rerank_score
 
 ## 9. Refund rules (`swaad/rules/refunds.py`)
 
-Pure Python, no database, no LLM. Not called by any tool yet (the tool comes in v3-4).
+Pure Python, no database, no LLM. Called by the refund tools and `cancel_order` (flow 10b).
 
 1. The caller builds `OrderData`, `ItemData` and `PastRefund` objects from database rows. Their datetimes must have a timezone (`AwareDatetime`), or pydantic rejects them.
 2. `late_delay_tier(delay)` sorts a delay into `none` (15:00 or less), `flat` (up to 30:00) or `half` (more than 30:00). `late_refund_amount_paise` turns that into 0, 5000 or `subtotal // 2`.
@@ -116,6 +116,17 @@ Plain functions, not called by any agent yet. They only read the database.
 6. `search_help_docs(query, service, topic)` rejects a blank query, calls `retrieve(query, k=4, service=, topic=)` (flow 8) and maps hits to `HelpChunk` (title, source, heading, text). `ValueError` (bad label) and `CollectionNotFoundError` become `ToolError`.
 7. `scripts/tools_cli.py <customer_id> <order_id>`: opens a session (flow 2), runs `SET TRANSACTION READ ONLY`, calls `get_order` and `track_rider`, prints both as JSON. A database error prints only the exception class name.
 
+## 10b. Write tools (`swaad/tools/refund_tools.py`, `order_actions.py`, `handoff.py`)
+
+Plain functions, not called by any agent yet. The caller passes `session` and `customer_id` (and `thread_id`, `now`); the LLM supplies only the ids, reason and text. Tools `flush()` and never `commit()`: the caller commits.
+
+1. `evaluate_refund` (shared): checks `reason` against the 4 allowed values, finds the order with `find_order_for_customer` (flow 10), ignores `item_id` unless the reason is missing / wrong item, calls `load_refund_inputs` (order, items, this customer's refunds, `is_premium` from the customer row) and runs the rulebook (flow 9). It returns the order and the `RefundDecision`.
+2. `check_refund_eligibility` returns that decision. It writes nothing.
+3. `issue_refund` rejects `cancellation`, runs `evaluate_refund` again (it never trusts an earlier check), returns `ToolError(explanation)` if not eligible, otherwise `write_refund`: amount 0 = no row; else a `refunds` row (amount and method from the decision, `needs_human` = `pending_approval`, else `approved`, `decided_by="agent"`, `created_at=now`). `refund_message` words the result.
+4. `cancel_order` runs `evaluate_refund` with `cancellation`. Not eligible = `ToolError`. Eligible: `status="cancelled"`, `cancelled_at=now`, then `write_refund` (paid = full total to original payment; COD = no row). Order change and refund row are in one transaction.
+5. `create_handoff` trims and checks the text (blank or too long = error), reuses an open handoff of the same thread and customer, otherwise inserts a `handoffs` row (`status="open"`, `order_id` NULL).
+6. `scripts/tools_cli.py <customer_id> <order_id> [reason]`: as flow 10 step 7; with a reason it also prints `check_refund_eligibility`, still inside `SET TRANSACTION READ ONLY`.
+
 ## 11. Tests
 
 Run with `uv run pytest`.
@@ -135,3 +146,4 @@ Run with `uv run pytest`.
 13. `tests/test_cli_wiring.py` tests that `answer_question` calls the search function exactly like v1 without a service and passes `service` with one, that `retrieve` is the default, that `retrieve` with the filter off ignores a service, and `split_service_flag` (both flag forms, no flag, bad or missing value). No model, no key, no Chroma.
 14. `tests/test_refund_rules.py` has two parts. Part 1 (helpers, input models with naive-datetime rejection, settings defaults) passes. Part 2 tests `check_refund_eligibility` (boundaries, items, cancellation, the 5 limits and their order). No database.
 15. `tests/conftest.py` gives the fixture `db_session`: a fresh in-memory SQLite database with the 7 tables and a few rows (C0007, C0008, rider D001, orders O100231-O100233 and O100500), plus `add_order()` and a fixed `NOW`. `tests/test_tools_common.py`, `test_tools_orders.py` and `test_tools_help_docs.py` use it (help-docs tests use a fake `retrieve_fn`). No Postgres, no model, no Gemini.
+16. `tests/test_tools_refunds.py` (loader, check, `issue_refund`: double refund, ownership, pending rows, zero amount, messages), `test_tools_cancel.py` (paid, COD, pending, refused statuses, ownership, twice), `test_tools_handoff.py` (row, reuse, limits) and `test_tools_signatures.py` (exact LLM-visible arguments of all 8 tools, no amount / method, `TypeError` on an extra amount). Each write test also proves the tool does not commit (`rollback()` removes the rows). Same in-memory SQLite, no Gemini.
