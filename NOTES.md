@@ -19,7 +19,29 @@
 | v3-2-check-refund-eligibility | `check_refund_eligibility` stages 1-2 in `swaad/rules/refunds.py`: guards (naive `now`, ownership), late-delivery path, missing/wrong item path, cancellation path. Stage 3 (the five limits) left as TODO comments for the user | 0632c6e, b76f438, fbf3491 |
 | v3-3-read-tools | `swaad/tools/` (`common.py` shared lookup + `ToolError`, `orders.py` list_my_orders / get_order / track_rider, `help_docs.py` search_help_docs), `scripts/tools_cli.py` (read-only real-DB check), `tests/conftest.py` (in-memory SQLite), 3 tool test files (38 tests)  | 4c3f0f9 |
 | v3-4-write-tools | `swaad/tools/refund_tools.py` (loader, `check_refund_eligibility`, `issue_refund`, `RefundResult` with messages), `order_actions.py` (`cancel_order`), `handoff.py` (`create_handoff`), `scripts/tools_cli.py` takes an optional reason (read-only check), 4 test files; 369 tests pass | bce4367 |
-| v3-5-agent | `uv add langchain` (brings langgraph), `swaad/llm.py` (`get_llm`, `MissingApiKeyError`), `llm_model_lite` setting, `swaad/agents/tool_wrapper.py` (hidden arguments, commit / rollback), `swaad/agents/support_agent.py` (`create_agent`, system prompt), `scripts/agent_cli.py`, `tests/fake_llm.py` + 3 test files; 389 tests pass | |
+| v3-5-agent | `uv add langchain` (brings langgraph), `swaad/llm.py` (`get_llm`, `MissingApiKeyError`), `llm_model_lite` setting, `swaad/agents/tool_wrapper.py` (hidden arguments, commit / rollback), `swaad/agents/support_agent.py` (`create_agent`, system prompt), `scripts/agent_cli.py`, `tests/fake_llm.py` + 3 test files; 389 tests pass | 85a6ef9 |
+| v3-6-wrap-up | Docs, SPEC section 6 and code made to agree (COD to wallet, no late refund before delivery, abuse wording "3 or more"); 9 help docs edited, 1 new COD section (49 chunks); index rebuilt, RAG eval re-run; CLAUDE.md for v4; NOTES, flow, bugs | |
+
+## v3 results (summary)
+
+- Built: rulebook (`swaad/rules/refunds.py`), 4 read tools, 4 write tools, `swaad/llm.py`, tool wrapper with hidden arguments and commit / rollback, single support agent, `agent_cli`. 389 tests pass (no Postgres, model or Gemini needed).
+- Docs vs code: a table of 9 mismatches was found in v3-6 and fixed (see "Decisions in v3-6").
+- RAG eval after the doc edits (17 questions, top 4): filtered hit@4 100%, rank-1 15/17, MRR 0.941 (same as before); unfiltered hit@4 100%, rank-1 14/17, MRR 0.892 (baseline 0.887; only rag008 moved, rank 4 to 3).
+
+## Known limits of v3
+
+- Confirmation before `cancel_order` is prompt-only; the model could call it without asking (code guard planned for v4).
+- There is no wallet balance: a wallet refund is only a `refunds` row.
+- `create_handoff` leaves `order_id` NULL (the order id goes in the summary text).
+- Two sessions racing on the same refund are not handled (local single-user project).
+- Gemini warning seen in the v3-5 chat: `UserWarning: Model 'gemini-3.8-flash' uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored.` It is the same issue as bugs.md v1-2b (no new bug row). Answers are not fully repeatable; tests use a fake LLM.
+
+## Decisions in v3-6
+
+- Abuse wording (docs and SPEC): "already has 3 or more refunds in the last 30 days, a new request goes to a human". Matches the code (`>=`); no code change.
+- COD, "delivered first" and abuse edits went into 9 docs: late-delivery, missing-items, wrong-items, refund-methods, payments-and-cod (new section "Refunds on cash on delivery orders"), premium, instamart-returns, both cancellation docs (abuse line only).
+- Left out of the customer docs on purpose: rounding down to whole paise, limits skipped at amount 0.
+- SPEC section 6 updated (late delivery, item rule, new COD paragraph, limit 4, `check_refund_eligibility` no longer a TODO).
 
 ## Decisions in v3-5
 
@@ -79,9 +101,9 @@
 - v3-2 stage 3 (the five limits) was also written by Claude Code at the user's request.
 - Limits are skipped when the amount is 0 (a COD cancellation moves no money).
 - Not tested: a refund exactly abuse_window_days old still counts.
-- Status: 43 tests pass (helpers, models, settings). 39 tests for `check_refund_eligibility` fail with `NotImplementedError: TODO: check_refund_eligibility` until you write the body in v3-2.
+- Status (v3-6): all tests pass, 389 in total. The function body was written in v3-2.
 
-## Docs to change for COD (v3-6, not changed in v3-1)
+## Docs to change for COD (DONE in v3-6)
 
 Re-read each line before editing. Wording to add: "For an order paid with cash on delivery, the refund goes to the Swaad wallet instead, because there is no original payment method."
 

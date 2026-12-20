@@ -144,13 +144,15 @@ The docs must state the same rules as section 6. Docs explain; code decides.
 
 Constants from config: `MAX_AUTO_REFUND_PAISE=50000` (₹500), `ABUSE_REFUND_COUNT=3`, `ABUSE_WINDOW_DAYS=30`.
 
-**Late delivery** (delay = `delivered_at − promised_at`; for undelivered orders use now):
-- ≤ 15 min → no refund.
-- 15–30 min → flat ₹50, wallet.
-- > 30 min → 50% of `subtotal_paise`, wallet.
+**Late delivery** (delay = `delivered_at − promised_at`; an order that is not delivered yet gets no late-delivery refund until it is delivered):
+- ≤ 15 min (exactly 15:00 included) → no refund.
+- > 15 min and ≤ 30 min → flat ₹50, wallet.
+- > 30 min → 50% of `subtotal_paise` (rounded down to whole paise), wallet.
 - Premium customers: late refunds go to original payment instead of wallet.
 
-**Missing / wrong item:** refund `qty × unit_price_paise` of that item, only if its status is `missing` / `wrong`. Method: original payment.
+**Missing / wrong item:** the order must be `delivered`. Refund `qty × unit_price_paise` of that item, only if its status is `missing` / `wrong`. Method: original payment.
+
+**Cash on delivery (COD):** there is no original payment method, so late-delivery refunds (even Premium), missing-item refunds and wrong-item refunds on a COD order go to the wallet. Cancelling a `placed` COD order has nothing to refund: allowed, amount 0, method `none`, and no `refunds` row is created.
 
 **Cancellation:**
 - `placed` → allowed, full refund of `total_paise` to original payment (COD: nothing to refund).
@@ -163,7 +165,7 @@ Constants from config: `MAX_AUTO_REFUND_PAISE=50000` (₹500), `ABUSE_REFUND_COU
 1. Order must belong to the session customer.
 2. Same reason (and item) cannot be refunded twice on one order.
 3. Total refunds for one order can never exceed `total_paise`.
-4. More than `ABUSE_REFUND_COUNT` refunds in the last `ABUSE_WINDOW_DAYS` → `needs_human = True`.
+4. If the customer already has `ABUSE_REFUND_COUNT` or more `approved` / `pending_approval` refunds in the last `ABUSE_WINDOW_DAYS` (all orders, the current request not counted), the request needs a human → `needs_human = True` (the 4th request is the first flagged).
 5. Amount > `MAX_AUTO_REFUND_PAISE` → `needs_human = True`.
 
 ```python
@@ -176,7 +178,7 @@ class RefundDecision(BaseModel):
     explanation: str      # plain-language reason for the agent
 ```
 
-`check_refund_eligibility` is a **TODO for me** (v3). Create thorough tests in `tests/test_refund_rules.py`.
+`check_refund_eligibility` was a **TODO for me** (v3). It is now written (at the user's request, see NOTES.md) and tested in `tests/test_refund_rules.py`. Amount 0 skips limits 2-5 (nothing to protect).
 
 ---
 

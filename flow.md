@@ -101,7 +101,7 @@ Pure Python, no database, no LLM. Called by the refund tools and `cancel_order` 
 3. `item_refund_amount_paise` returns qty x unit price for a `missing` / `wrong` item, otherwise 0.
 4. `cancellation_rule` allows only `placed` (full total; COD = 0), offers a handoff for `accepted` / `preparing`, refuses the rest.
 5. `choose_refund_method` picks wallet / original payment / none (COD refunds go to the wallet; COD cancellation = none).
-6. `check_refund_eligibility(...)` will combine these with the 5 limits (ownership, duplicate, order total, abuse, Rs 500). It is a stub (`NotImplementedError`) until v3-2.
+6. `check_refund_eligibility(...)` combines these with the 5 limits (ownership, duplicate, order total, abuse = 3 or more refunds already in 30 days, Rs 500). Late and item refunds need a delivered order; limits are skipped at amount 0. Help docs and SPEC section 6 state the same rules (checked in v3-6).
 7. The three limits come from `Settings` (flow 1): `max_auto_refund_paise`, `abuse_refund_count`, `abuse_window_days`.
 
 ## 10. Read tools (`swaad/tools/`)

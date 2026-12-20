@@ -8,11 +8,11 @@ topic: refunds
 
 ## When Swaad refunds a missing item
 
-Swaad refunds a missing item when the order record marks that item as missing. The missing-item rules are the same for food orders and Instamart orders. Swaad support checks the item on the order before any missing-item refund is given.
+Swaad refunds a missing item when the order has been delivered and the order record marks that item as missing. The missing-item rules are the same for food orders and Instamart orders. Swaad support checks the item on the order before any missing-item refund is given.
 
 ## How Swaad calculates a missing-item refund
 
-The missing-item refund is the quantity of the missing item multiplied by its unit price. For example, if 2 butter naans at ₹40 each are missing, the missing-item refund is ₹80. Swaad pays missing-item refunds to the original payment method used for the order.
+The missing-item refund is the quantity of the missing item multiplied by its unit price. For example, if 2 butter naans at ₹40 each are missing, the missing-item refund is ₹80. Swaad pays missing-item refunds to the original payment method used for the order. For an order paid with cash on delivery, the refund goes to the Swaad wallet instead, because there is no original payment method.
 
 ## Limits on Swaad missing-item refunds
 
@@ -20,7 +20,7 @@ The missing-item refund is the quantity of the missing item multiplied by its un
 - Each missing item on a Swaad order can be refunded only once. A different missing item on the same order can still be refunded.
 - The total of all refunds on one Swaad order can never be more than the order total.
 - A missing-item refund larger than ₹500 needs approval from a human support agent.
-- If a customer has received more than 3 refunds in the last 30 days, any new refund request goes to a human support agent for review.
+- If a customer already has 3 or more refunds in the last 30 days, a new refund request goes to a human support agent for review.
 
 ## Missing items compared with wrong items on Swaad orders
 

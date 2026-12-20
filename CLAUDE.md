@@ -14,10 +14,9 @@ Full spec: `SPEC.md` (single source of truth). Session log: `NOTES.md`.
 - Versions v0-v7 are built in order (SPEC section 16). Each session builds one feature, named like `v1-1-ingest`.
 
 ## Current version
-**v3 — Business rules, tools, single tool-calling agent, rule tests (SPEC sections 6 and 7).**
-Build ONLY this version. No multi-agent graph, guardrails, approval or memory (v4+); no API or UI.
-`check_refund_eligibility` is a "TODO for me" function (SPEC section 6): write signature, docstring and thorough tests, body is `raise NotImplementedError`.
-Open question to decide first: COD orders (refunds for missing/wrong items go to "original payment", COD has none). See NOTES.md.
+**v4 — Multi-agent graph, guardrails, human approval, memory (SPEC sections 8, 10 and 11).**
+Build ONLY this version. No API, UI, MCP server or conversation evals (v5+).
+The v3 tools, rulebook and single agent exist and are reused (`swaad/rules`, `swaad/tools`, `swaad/agents/support_agent.py`).
 If a task seems to need a later-version feature, stop and ask me.
 
 ## Environment
@@ -47,5 +46,6 @@ If a task seems to need a later-version feature, stop and ask me.
 ## Progress
 - v0 and v1 complete (tags v0, v1). v1: chunking, ingestion, vector search (top 4), RAG answer with Gemini, RAG eval baseline 17 questions: hit@4 100%, rank-1 82%, MRR 0.887.
 - v2 complete. Hybrid, rerank and a service/topic metadata filter are built behind switches (`retrieve()`); `answer_question`, `ask_cli` and `search_cli` use it, with `--service`. Eval MRR: vector 0.887, hybrid 0.833, rerank 0.804, filter 0.941 (9 questions with a service), hybrid/rerank + filter 0.892 / 0.824. Defaults: HYBRID_SEARCH, RERANK, QUERY_REWRITE off; METADATA_FILTER on. Query rewriting and the "I don't know" threshold are deferred (NOTES.md, "Deferred from v2"). Full table in NOTES.md.
-- **Eval baseline to beat (retrieval):** unfiltered MRR 0.887 (hit@4 100%, rank-1 82%); filtered 0.941. To reproduce the unfiltered number set `METADATA_FILTER=false`.
-- Next: v3.
+- Baseline to beat: retrieval MRR 0.941 with the service filter, 0.892 without (hit@4 100%, rank-1 15/17 and 14/17). To reproduce the unfiltered number set `METADATA_FILTER=false`.
+- v3 complete (v3-1 to v3-6). Rulebook `check_refund_eligibility` (5 limits), 8 tools (4 read, 4 write), single tool-calling agent (`create_agent`, Gemini), `agent_cli`. Help docs and SPEC section 6 now match the code (COD refunds go to the wallet; no late refund until delivered; abuse = 3 or more refunds already in 30 days). 389 tests pass. RAG eval after the doc edits (49 chunks): filtered MRR 0.941, unfiltered 0.892. Known limits in NOTES.md ("Known limits of v3").
+- Next: v4.

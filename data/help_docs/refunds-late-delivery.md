@@ -8,7 +8,7 @@ topic: refunds
 
 ## How Swaad measures a late delivery
 
-Swaad measures a late delivery by comparing the delivery time with the promised time shown on the order. The delay is the delivery time minus the promised time. If a Swaad order has not arrived yet, the delay is counted from the promised time up to the current time. The same rules apply to food orders and Instamart orders.
+Swaad measures a late delivery by comparing the delivery time with the promised time shown on the order. The delay is the delivery time minus the promised time. The delay is only known once the order is delivered, so a Swaad order that has not arrived yet gets no late-delivery refund until it is delivered. The same rules apply to food orders and Instamart orders.
 
 ## Late-delivery refund amounts on Swaad orders
 
@@ -18,7 +18,7 @@ Swaad measures a late delivery by comparing the delivery time with the promised 
 
 ## Late-delivery refunds for Swaad Premium customers
 
-Swaad Premium customers receive late-delivery refunds to the original payment method instead of the Swaad wallet. The refund amounts are the same as for every other customer.
+Swaad Premium customers receive late-delivery refunds to the original payment method instead of the Swaad wallet. The refund amounts are the same as for every other customer. The exception is an order paid with cash on delivery: there is no original payment method, so that refund goes to the Swaad wallet.
 
 ## Limits on Swaad late-delivery refunds
 
@@ -26,4 +26,4 @@ Swaad Premium customers receive late-delivery refunds to the original payment me
 - Each Swaad order can receive only one late-delivery refund.
 - The total of all refunds on one Swaad order can never be more than the order total.
 - A late-delivery refund larger than ₹500 needs approval from a human support agent.
-- If a customer has received more than 3 refunds in the last 30 days, any new refund request goes to a human support agent for review.
+- If a customer already has 3 or more refunds in the last 30 days, a new refund request goes to a human support agent for review.

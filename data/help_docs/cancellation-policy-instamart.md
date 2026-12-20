@@ -28,4 +28,4 @@ When a Swaad Instamart order is cancelled at the placed status, Swaad refunds th
 - A Swaad Instamart order can receive only one cancellation refund.
 - The total of all refunds on one Instamart order can never be more than the order total.
 - A cancellation refund larger than ₹500 needs approval from a human support agent.
-- If a customer has received more than 3 refunds in the last 30 days, any new refund request goes to a human support agent for review.
+- If a customer already has 3 or more refunds in the last 30 days, a new refund request goes to a human support agent for review.
