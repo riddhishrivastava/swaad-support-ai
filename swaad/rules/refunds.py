@@ -1,0 +1,218 @@
+"""Business rules for refunds (SPEC section 6). Pure Python: no LLM, no database.
+
+The code decides the amount; the LLM only picks which rule applies.
+All money is integer paise (Rs 50 = 5000), never float.
+All datetimes must be timezone-aware.
+"""
+
+from datetime import timedelta
+from typing import Literal
+
+from pydantic import AwareDatetime, BaseModel
+
+from swaad.config import Settings
+
+# --- Constants from SPEC section 6 (the three limits live in Settings instead) ---
+LATE_FLAT_REFUND_PAISE = 5000  # Rs 50 for 15-30 min late
+LATE_FLAT_AFTER = timedelta(minutes=15)  # MORE than this late -> flat refund
+LATE_HALF_AFTER = timedelta(minutes=30)  # MORE than this late -> 50% of subtotal
+
+# --- Allowed values (same as the database CHECK constraints) ---
+Reason = Literal["late_delivery", "missing_item", "wrong_item", "cancellation"]
+Method = Literal["wallet", "original_payment", "none"]
+OrderStatus = Literal[
+    "placed", "accepted", "preparing", "out_for_delivery", "delivered", "cancelled"
+]
+PaymentMethod = Literal["upi", "card", "cod", "wallet"]
+ItemStatus = Literal["ok", "missing", "wrong"]
+RefundStatus = Literal["approved", "pending_approval", "rejected"]
+LateTier = Literal["none", "flat", "half"]
+
+
+class RefundDecision(BaseModel):
+    """The answer of the rules: can we refund, how much, where, who decides."""
+
+    eligible: bool
+    amount_paise: int  # 0 when not eligible (or nothing to refund)
+    reason: Reason
+    method: Method
+    needs_human: bool  # True still means eligible=True with the amount filled in
+    explanation: str  # plain-language reason for the agent
+
+
+# --- Plain input data. The tool (v3-3) builds these from database rows. ---
+class OrderData(BaseModel):
+    id: str
+    customer_id: str
+    service: Literal["food", "instamart"]
+    status: OrderStatus
+    subtotal_paise: int
+    total_paise: int
+    payment_method: PaymentMethod
+    promised_at: AwareDatetime  # AwareDatetime rejects datetimes without a timezone
+    delivered_at: AwareDatetime | None = None
+
+
+class ItemData(BaseModel):
+    id: str
+    order_id: str
+    qty: int
+    unit_price_paise: int
+    status: ItemStatus
+
+
+class PastRefund(BaseModel):
+    order_id: str
+    customer_id: str
+    amount_paise: int
+    reason: Reason
+    item_id: str | None = None
+    status: RefundStatus
+    created_at: AwareDatetime
+
+
+class CancellationResult(BaseModel):
+    allowed: bool  # may the agent cancel this order?
+    refund_paise: int  # 0 if not allowed or nothing to refund (COD)
+    offer_handoff: bool  # True for accepted / preparing: explain and offer a human
+    explanation: str
+
+
+# --- Pure helpers ---
+def late_delay_tier(delay: timedelta) -> LateTier:
+    """Classify a delay. Exact boundaries: 15:00 -> none, 30:00 -> flat, 30:01 -> half."""
+    if delay > LATE_HALF_AFTER:
+        return "half"
+    if delay > LATE_FLAT_AFTER:
+        return "flat"
+    return "none"  # on time, early, or exactly 15 min late
+
+
+def late_refund_amount_paise(delay: timedelta, subtotal_paise: int) -> int:
+    """Late-delivery refund: 0, flat Rs 50, or 50% of the subtotal rounded down."""
+    tier = late_delay_tier(delay)
+    if tier == "half":
+        return subtotal_paise // 2  # // rounds down to whole paise
+    if tier == "flat":
+        return LATE_FLAT_REFUND_PAISE
+    return 0
+
+
+def item_refund_amount_paise(item: ItemData) -> int:
+    """qty x unit price, but only if the item is marked missing or wrong."""
+    if item.status in ("missing", "wrong"):
+        return item.qty * item.unit_price_paise
+    return 0
+
+
+def cancellation_rule(
+    status: OrderStatus, total_paise: int, payment_method: PaymentMethod
+) -> CancellationResult:
+    """Can the agent cancel this order, and what is refunded?"""
+    if status == "placed":
+        if payment_method == "cod":
+            # COD: no money was paid, so nothing to refund (no refunds row either)
+            return CancellationResult(
+                allowed=True,
+                refund_paise=0,
+                offer_handoff=False,
+                explanation="The order can be cancelled. It was cash on delivery, so there is nothing to refund.",
+            )
+        return CancellationResult(
+            allowed=True,
+            refund_paise=total_paise,
+            offer_handoff=False,
+            explanation="The order can be cancelled with a full refund of the order total.",
+        )
+    if status in ("accepted", "preparing"):
+        return CancellationResult(
+            allowed=False,
+            refund_paise=0,
+            offer_handoff=True,
+            explanation="The restaurant has already accepted the order, so the agent cannot cancel it. A human can help.",
+        )
+    return CancellationResult(
+        allowed=False,
+        refund_paise=0,
+        offer_handoff=False,
+        explanation=f"An order that is {status.replace('_', ' ')} cannot be cancelled.",
+    )
+
+
+def choose_refund_method(
+    reason: Reason, is_premium: bool, payment_method: PaymentMethod
+) -> Method:
+    """Where does the money go? COD has no original payment, so it uses the wallet."""
+    if reason == "cancellation":
+        # COD cancellation: nothing was paid, so nothing is sent anywhere
+        return "none" if payment_method == "cod" else "original_payment"
+    if payment_method == "cod":
+        return "wallet"  # decision v3-1: COD refunds (even Premium late ones) go to the wallet
+    if reason == "late_delivery":
+        return "original_payment" if is_premium else "wallet"
+    return "original_payment"  # missing_item / wrong_item
+
+
+# --- TODO for me (v3-2) ---
+def check_refund_eligibility(
+    customer_id: str,
+    is_premium: bool,
+    order: OrderData | None,
+    items: list[ItemData],
+    past_refunds: list[PastRefund],
+    reason: Reason,
+    item_id: str | None,
+    now: AwareDatetime,
+    settings: Settings | None = None,
+) -> RefundDecision:
+    """Decide whether a refund is allowed, its amount, method and who decides.
+
+    Pure function: it reads only its arguments and writes nothing. The tool
+    (v3-3) loads the rows from the database and passes them in.
+
+    Arguments:
+        customer_id: the session customer (never from the LLM).
+        is_premium: whether that customer is Swaad Premium.
+        order: the requested order, or None if it does not exist.
+        items: the items of that order.
+        past_refunds: refunds already in the database (any order, this customer
+            and others may be included; ignore other customers' refunds).
+        reason: late_delivery, missing_item, wrong_item or cancellation.
+        item_id: required for missing_item / wrong_item, otherwise None.
+        now: current time. Must be timezone-aware; a naive datetime raises ValueError.
+        settings: limits (max_auto_refund_paise, abuse_refund_count,
+            abuse_window_days). None means get_settings().
+
+    Checks, in this order (SPEC section 6, "Limits"):
+        1. Ownership. order is None or order.customer_id != customer_id ->
+           eligible=False, amount 0, method "none", and the SAME neutral message
+           for both cases (do not reveal that someone else's order exists).
+        2. Duplicate. An approved or pending_approval refund with the same
+           order, reason and item -> eligible=False. A rejected one does not block.
+        3. Order total. Approved + pending refunds on the order plus this amount
+           more than order.total_paise -> eligible=False (the amount is not cut).
+        4. Abuse. Count this customer's approved and pending_approval refunds
+           (all orders, not rejected) created within abuse_window_days before now.
+           The current request is not counted. If the count is >= abuse_refund_count
+           (the 4th request is the first flagged) -> needs_human=True.
+        5. Amount above max_auto_refund_paise -> needs_human=True. Exactly the
+           limit is fine.
+        needs_human=True still means eligible=True with amount_paise filled in.
+
+    Amount and method per reason (use the helpers in this file):
+        late_delivery: delay = delivered_at - promised_at. Not delivered yet ->
+            eligible=False (no late refund until delivered). Tier "none" ->
+            eligible=False. Otherwise late_refund_amount_paise.
+        missing_item / wrong_item: item_id required, the item must belong to the
+            order and have status "missing" / "wrong" (matching the reason), and the
+            order must be delivered. Amount: item_refund_amount_paise.
+        cancellation: cancellation_rule. Allowed and COD -> eligible=True,
+            amount 0, method "none" (the caller must NOT create a refunds row).
+            Not allowed -> eligible=False.
+        Method: choose_refund_method. Ineligible decisions use method "none".
+
+    Example: non-premium, COD, subtotal 40155 paise, delivered 31 minutes late,
+        no earlier refunds -> eligible=True, amount_paise=20077, method="wallet",
+        needs_human=False.
+    """
+    raise NotImplementedError("TODO: check_refund_eligibility")

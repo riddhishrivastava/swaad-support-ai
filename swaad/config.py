@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     query_rewrite: bool = False  # QUERY_REWRITE: deferred, not built (needs multi-turn chat)
     # On: with no service given it changes nothing; with one it helped (0.887 -> 0.941).
     metadata_filter: bool = True  # METADATA_FILTER: service / topic arguments take effect
+    # v3 refund limits (SPEC section 6). Money is integer paise.
+    max_auto_refund_paise: int = 50000  # MAX_AUTO_REFUND_PAISE: above this a human decides (Rs 500)
+    abuse_refund_count: int = 3  # ABUSE_REFUND_COUNT: this many earlier refunds flags the next one
+    abuse_window_days: int = 30  # ABUSE_WINDOW_DAYS: how far back we count
 
 
 @lru_cache  # first call builds Settings, later calls return the same object

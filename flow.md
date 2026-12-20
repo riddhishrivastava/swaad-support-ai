@@ -7,7 +7,7 @@
 1. Python imports `swaad/config.py`. It works out the project root (the folder above `swaad/`) and points `ENV_FILE` at `.env` in that root.
 2. Some code calls `get_settings()`.
 3. The first call builds a `Settings` object. pydantic-settings reads the environment variables and the `.env` file.
-4. `database_url` is required: if `DATABASE_URL` is missing, building `Settings` fails. The other fields have defaults, including the four v2 switches `hybrid_search`, `rerank`, `query_rewrite`, `metadata_filter` (all `False`).
+4. `database_url` is required: if `DATABASE_URL` is missing, building `Settings` fails. The other fields have defaults, including the four v2 switches `hybrid_search`, `rerank`, `query_rewrite`, `metadata_filter` (`metadata_filter` is `True`, the others `False`) and the v3 refund limits (`max_auto_refund_paise` 50000, `abuse_refund_count` 3, `abuse_window_days` 30).
 5. Other keys in `.env` (for later versions) are ignored, not errors.
 6. `@lru_cache` keeps that object. Every later call to `get_settings()` returns the same one.
 
@@ -92,7 +92,19 @@ Used by the eval only so far. `search.py` only gained the optional `rerank_score
 7. Metadata filter (`METADATA_FILTER`, or `metadata_filter=True`): `retrieve` also takes `service` / `topic`. With the switch off they are ignored. With it on and a value given: vector search passes a Chroma `where` (`build_where`: service `food` becomes service IN (food, all); topic is an exact match; both = AND), and BM25 first drops chunks that fail `chunk_matches` (the same rule in Python). So the 28 general (`all`) chunks stay searchable. An unknown label raises `ValueError`.
 8. Rerank on: `retrieve` takes 20 candidates (`search(query, 20)`, or `hybrid_candidates` if hybrid is on). `rerank()` gives the question and the 20 chunk texts to the scorer. The real scorer, `cross_encoder_score`, loads `cross-encoder/ms-marco-MiniLM-L-6-v2` once (`lru_cache`, downloads on the first run) and scores each (question, chunk) pair. Each chunk is copied with `rerank_score` set (`score` is unchanged), the list is sorted best first, and the top `k` are returned. An empty candidate list returns `[]` without loading the model.
 
-## 9. Tests
+## 9. Refund rules (`swaad/rules/refunds.py`)
+
+Pure Python, no database, no LLM. Not called by anything yet (the tool comes in v3-3).
+
+1. The caller builds `OrderData`, `ItemData` and `PastRefund` objects from database rows. Their datetimes must have a timezone (`AwareDatetime`), or pydantic rejects them.
+2. `late_delay_tier(delay)` sorts a delay into `none` (15:00 or less), `flat` (up to 30:00) or `half` (more than 30:00). `late_refund_amount_paise` turns that into 0, 5000 or `subtotal // 2`.
+3. `item_refund_amount_paise` returns qty x unit price for a `missing` / `wrong` item, otherwise 0.
+4. `cancellation_rule` allows only `placed` (full total; COD = 0), offers a handoff for `accepted` / `preparing`, refuses the rest.
+5. `choose_refund_method` picks wallet / original payment / none (COD refunds go to the wallet; COD cancellation = none).
+6. `check_refund_eligibility(...)` will combine these with the 5 limits (ownership, duplicate, order total, abuse, Rs 500). It is a stub (`NotImplementedError`) until v3-2.
+7. The three limits come from `Settings` (flow 1): `max_auto_refund_paise`, `abuse_refund_count`, `abuse_window_days`.
+
+## 10. Tests
 
 Run with `uv run pytest`.
 
@@ -109,3 +121,4 @@ Run with `uv run pytest`.
 11. `tests/test_rerank.py` tests `rerank` and `retrieve` with a fake scorer: rerank off equals v1 and never calls the scorer, rerank on asks for 20 candidates and returns 4 in score order, hybrid + rerank caps at 20, and the four eval mode names. No model.
 12. `tests/test_metadata_filter.py` tests `build_where`, the Python filter rule, BM25 / hybrid filtering, `retrieve` with the switch off (vector function called exactly as before) and on, the eval `service` field and mode name, and that the label constants match the real help-doc front matter. No model, no key, no Chroma.
 13. `tests/test_cli_wiring.py` tests that `answer_question` calls the search function exactly like v1 without a service and passes `service` with one, that `retrieve` is the default, that `retrieve` with the filter off ignores a service, and `split_service_flag` (both flag forms, no flag, bad or missing value). No model, no key, no Chroma.
+14. `tests/test_refund_rules.py` has two parts. Part 1 (helpers, input models with naive-datetime rejection, settings defaults) passes. Part 2 tests `check_refund_eligibility` (boundaries, items, cancellation, the 5 limits and their order) and fails with `NotImplementedError` until the body is written in v3-2. No database.

@@ -14,7 +14,41 @@
 | v2-1-config-and-hybrid | 4 switches in Settings, rank-bm25 added, swaad/rag/retrieval.py (BM25 + RRF), eval `--hybrid` flag, tests/test_retrieval.py | 006ce53, 89d51b9 |
 | v2-2-rerank | swaad/rag/rerank.py (cross-encoder), `rerank` + `scorer` arguments in `retrieve()`, `rerank_score` on `SearchResult`, `rerank_model` setting, eval `--rerank` flag and mode line, tests/test_rerank.py | 73d6351 |
 | v2-3-metadata-filter | optional `service` / `topic` filter in `search()` (`build_where`) and `retrieve()` (BM25 side: `chunk_matches`, `filter_chunks`), label constants in constants.py, `metadata_filter` switch used, optional `service` per eval question (9 of 17), eval `--filter` flag, tests/test_metadata_filter.py | 756883d |
-| v2-4-wrap-up | `answer_question`, `ask_cli`, `search_cli` use `retrieve()`; `--service` flag (`scripts/cli_args.py`); `METADATA_FILTER` default on; deferred items and eval table in NOTES.md; CLAUDE.md for v3; tests/test_cli_wiring.py | |
+| v2-4-wrap-up | `answer_question`, `ask_cli`, `search_cli` use `retrieve()`; `--service` flag (`scripts/cli_args.py`); `METADATA_FILTER` default on; deferred items and eval table in NOTES.md; CLAUDE.md for v3; tests/test_cli_wiring.py |298d979 |
+| v3-1-rules-setup | 3 refund-limit settings, `swaad/rules/refunds.py` (RefundDecision, input models, 5 pure helpers, `check_refund_eligibility` stub), `tests/test_refund_rules.py` (43 pass, 39 wait for the body) | not committed yet |
+
+## Decisions in v3-1
+
+- **COD:** refunds for missing items, wrong items and Premium late deliveries go to the wallet. Cancelling a COD order (placed) stays "nothing to refund". Premium + COD late = wallet (COD wins).
+- **Boundaries** (exact timedelta, not whole minutes): exactly 15:00 late = no refund; 15:01 to 30:00 = flat Rs 50 (5000 paise); more than 30:00 (31 min) = 50% of `subtotal_paise`.
+- 50% is rounded down to whole paise (`// 2`). All money is integer paise.
+- **Changed from SPEC section 6:** an order that is not delivered yet gets no late-delivery refund until it is delivered (SPEC said "use now"). Same for missing/wrong-item refunds: the order must be `delivered`. SPEC section 6 is updated in v3-6 together with the docs.
+- **Abuse rule:** count this customer's existing `approved` and `pending_approval` refunds from the last 30 days (all orders), not `rejected`, not the current request. With 3 existing, the request is the 4th and the first flagged (`needs_human=True`).
+- `needs_human=True` still means `eligible=True` with the amount filled in.
+- There is no wallet balance column. We record the `refunds` row only.
+- **A cancellation with amount 0 (COD) must not create a `refunds` row.** `issue_refund` handles that in v3-4. The decision is `eligible=True, amount_paise=0, method="none"`.
+- **`check_refund_eligibility` is pure:** it takes plain data (`OrderData`, `ItemData`, `PastRefund`, `now`, optional `settings`), reads no database and writes nothing. The tool (v3-3) loads the rows. Item and order ids are strings (`OI0000001`, `O100001`) as in the models.
+- **All datetimes must be timezone-aware** (`promised_at`, `delivered_at`, `created_at`, `now`). The models use pydantic `AwareDatetime`; a naive `now` must raise `ValueError` (tested).
+- Order of checks: 1 ownership (an unknown order and someone else's order get the same message), 2 duplicate (approved/pending, same order + reason + item; rejected does not block), 3 order total cap (approved + pending + this one; refused, not cut), 4 abuse, 5 Rs 500 limit (exactly 50000 is automatic).
+- Item refunds: `item_id` is required, the item must belong to the order, and its status must match the reason (`missing` for missing_item, `wrong` for wrong_item).
+- Limits come from `Settings` (`MAX_AUTO_REFUND_PAISE`, `ABUSE_REFUND_COUNT`, `ABUSE_WINDOW_DAYS`); the Rs 50, 15 min and 30 min values are constants in `refunds.py`.
+- Status: 43 tests pass (helpers, models, settings). 39 tests for `check_refund_eligibility` fail with `NotImplementedError: TODO: check_refund_eligibility` until you write the body in v3-2.
+
+## Docs to change for COD (v3-6, not changed in v3-1)
+
+Re-read each line before editing. Wording to add: "For an order paid with cash on delivery, the refund goes to the Swaad wallet instead, because there is no original payment method."
+
+- `data/help_docs/refunds-missing-items.md:15` (pays to original payment method)
+- `data/help_docs/refunds-wrong-items.md:15`
+- `data/help_docs/instamart-returns.md:15`
+- `data/help_docs/refund-methods-and-timelines.md:13-16` (bullets for late, missing, wrong, cancellation; also the timeline bullet at line 21 should say wallet refunds are not covered by the 5-7 day timeline if it says so)
+- `data/help_docs/payments-and-cod.md:26-29` (list of where refunds go; add a COD section near line 20-22)
+- `data/help_docs/refunds-late-delivery.md:21` and `data/help_docs/swaad-premium-benefits.md:15` (Premium late refunds go to original payment: add "except COD orders, which go to the wallet")
+- SPEC section 6: late delivery (not delivered yet, boundaries), missing/wrong item (COD to wallet, order must be delivered), COD cancellation (amount 0, no refunds row).
+
+No change needed (still correct): `cancellation-policy-food.md:19`, `cancellation-policy-instamart.md:23`, `payments-and-cod.md:22`.
+
+Also keep the docs-vs-code check in mind: docs and code must state the same rules.
 
 ## Decisions in v2
 
@@ -133,4 +167,4 @@ SPEC section 16 lists both items under v2. They are postponed, not removed.
 
 ## Open questions for v3
 
-- COD orders: missing/wrong-item refunds go to 'original payment' but COD has none. Decide in v3.
+- COD orders: DECIDED in v3-1 (refunds go to the wallet). See "Decisions in v3-1" and "Docs to change for COD (v3-6)".
