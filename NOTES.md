@@ -32,6 +32,7 @@
 - Order of checks: 1 ownership (an unknown order and someone else's order get the same message), 2 duplicate (approved/pending, same order + reason + item; rejected does not block), 3 order total cap (approved + pending + this one; refused, not cut), 4 abuse, 5 Rs 500 limit (exactly 50000 is automatic).
 - Item refunds: `item_id` is required, the item must belong to the order, and its status must match the reason (`missing` for missing_item, `wrong` for wrong_item).
 - Limits come from `Settings` (`MAX_AUTO_REFUND_PAISE`, `ABUSE_REFUND_COUNT`, `ABUSE_WINDOW_DAYS`); the Rs 50, 15 min and 30 min values are constants in `refunds.py`.
+- v3-2 stage 1 (guards and late-delivery path) was written by Claude Code at the user's request; the remaining stages are decided later.
 - Status: 43 tests pass (helpers, models, settings). 39 tests for `check_refund_eligibility` fail with `NotImplementedError: TODO: check_refund_eligibility` until you write the body in v3-2.
 
 ## Docs to change for COD (v3-6, not changed in v3-1)

@@ -215,4 +215,59 @@ def check_refund_eligibility(
         no earlier refunds -> eligible=True, amount_paise=20077, method="wallet",
         needs_human=False.
     """
-    raise NotImplementedError("TODO: check_refund_eligibility")
+    # Block 1: a datetime without a timezone cannot be compared safely
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+
+    # Block 2: missing order and someone else's order get the SAME message
+    if order is None or order.customer_id != customer_id:
+        return RefundDecision(
+            eligible=False,
+            amount_paise=0,
+            reason=reason,
+            method="none",
+            needs_human=False,
+            explanation="I could not find that order on your account.",
+        )
+
+    # Block 3: late delivery
+    if reason == "late_delivery":
+        # Not delivered yet: no late refund until it arrives
+        if order.delivered_at is None:
+            return RefundDecision(
+                eligible=False,
+                amount_paise=0,
+                reason=reason,
+                method="none",
+                needs_human=False,
+                explanation="The order has not been delivered yet, so there is no late-delivery refund yet.",
+            )
+        # How late was it? The helpers decide the tier and the amount
+        delay = order.delivered_at - order.promised_at
+        if late_delay_tier(delay) == "none":
+            return RefundDecision(
+                eligible=False,
+                amount_paise=0,
+                reason=reason,
+                method="none",
+                needs_human=False,
+                explanation="The order was delivered within 15 minutes of the promised time, so no late refund applies.",
+            )
+        return RefundDecision(
+            eligible=True,
+            amount_paise=late_refund_amount_paise(delay, order.subtotal_paise),
+            reason=reason,
+            method=choose_refund_method(reason, is_premium, order.payment_method),
+            needs_human=False,  # TODO: later stage (limits 2-5)
+            explanation="The order was delivered late, so a late-delivery refund applies.",
+        )
+
+    # Block 4: TODO: later stage (missing/wrong items, cancellation, limits 2-5)
+    return RefundDecision(
+        eligible=False,
+        amount_paise=0,
+        reason=reason,
+        method="none",
+        needs_human=False,
+        explanation="TODO: later stage",
+    )
