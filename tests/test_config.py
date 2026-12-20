@@ -14,12 +14,18 @@ def test_settings_reads_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
 V2_SWITCHES = ["hybrid_search", "rerank", "query_rewrite", "metadata_filter"]
 
 
-def test_v2_switches_default_to_off(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_v2_switch_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the metadata filter is on by default (it changes nothing without a service)."""
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost/x")
     for name in V2_SWITCHES:
         monkeypatch.delenv(name.upper(), raising=False)  # ignore the developer's shell
     settings = Settings(_env_file=None)
-    assert [getattr(settings, name) for name in V2_SWITCHES] == [False] * 4
+    assert {name: getattr(settings, name) for name in V2_SWITCHES} == {
+        "hybrid_search": False,
+        "rerank": False,
+        "query_rewrite": False,
+        "metadata_filter": True,
+    }
 
 
 @pytest.mark.parametrize("name", V2_SWITCHES)

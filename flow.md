@@ -52,17 +52,18 @@ Run with `uv run python -m scripts.ingest_docs`.
 
 ## 5. Search (`scripts/search_cli.py`, `swaad/rag/search.py`)
 
-1. `search_cli` joins the command-line words into one question. An empty question prints the usage line and stops.
-2. `search(query, k=4)` opens `.chroma` (paths from `swaad/rag/constants.py`). If the folder or the `help_docs` collection is missing it raises `CollectionNotFoundError`, and the CLI says to run `scripts.ingest_docs`.
+1. `search_cli` calls `split_service_flag` (`scripts/cli_args.py`): it removes `--service food|instamart|all` (or `--service=food`) from the words and joins the rest into the question. A bad or missing service value, or an empty question, prints a message and stops.
+1b. `retrieve(query, k=4, service=service)` runs (section 8). With every switch off and no service it is exactly `search(query, 4)`. With `METADATA_FILTER` off the service is ignored.
+2. `search(query, k)` opens `.chroma` (paths from `swaad/rag/constants.py`). If the folder or the `help_docs` collection is missing it raises `CollectionNotFoundError`, and the CLI says to run `scripts.ingest_docs`.
 3. The embedding model loads once per process (`lru_cache`). `QUERY_PREFIX` is put in front of the question, then the question becomes a normalized vector.
 4. Chroma returns the 4 nearest chunks with distances. `to_results` converts them to `SearchResult` objects with score = 1 - distance.
 5. `format_result` prints rank, score, source, heading and the first 200 characters of each.
 
 ## 6. Ask (`scripts/ask_cli.py`, `swaad/rag/answer.py`)
 
-1. `ask_cli` reads the question (empty means usage line and stop) and calls `answer_question`.
+1. `ask_cli` reads `--service` and the question the same way as `search_cli` (empty means usage line and stop) and calls `answer_question(question, service=service)`.
 2. With no injected `llm`, `_check_settings` fails with `MissingApiKeyError` if `GOOGLE_API_KEY` or `LLM_MODEL` is empty, before any slow search.
-3. `search` returns the top 4 chunks. If there are none, the LLM is skipped and the reply is "I could not find that in the help docs."
+3. `retrieve` (the default `search_fn`) returns the top 4 chunks: called as `search_fn(question, k)` without a service (the v1 call), or `search_fn(question, k, service=service)` with one. If there are none, the LLM is skipped and the reply is "I could not find that in the help docs."
 4. `build_prompt` lists the chunks as `[1] Title | Source | Section` plus text, then the question. `SYSTEM_PROMPT` holds the rules and is sent as the system message.
 5. `call_gemini` sends both to Gemini through `langchain-google-genai` with structured output and returns an `LLMReply` (`answer`, `used_excerpts`). Non-integers in `used_excerpts` are dropped.
 6. `answer_question` builds `sources` only from the used excerpt numbers (out-of-range ignored), as unique files in rank order. If the answer is the "could not find" text (trimmed, ignoring case), sources are empty. The CLI prints the answer, and a `Sources:` list only if there are any.
@@ -107,3 +108,4 @@ Run with `uv run pytest`.
 10. `tests/test_retrieval.py` tests `tokenize`, RRF, `bm25_search`, `hybrid_candidates` and `retrieve` with fake chunks and fake vector search. No model, no key, no Chroma.
 11. `tests/test_rerank.py` tests `rerank` and `retrieve` with a fake scorer: rerank off equals v1 and never calls the scorer, rerank on asks for 20 candidates and returns 4 in score order, hybrid + rerank caps at 20, and the four eval mode names. No model.
 12. `tests/test_metadata_filter.py` tests `build_where`, the Python filter rule, BM25 / hybrid filtering, `retrieve` with the switch off (vector function called exactly as before) and on, the eval `service` field and mode name, and that the label constants match the real help-doc front matter. No model, no key, no Chroma.
+13. `tests/test_cli_wiring.py` tests that `answer_question` calls the search function exactly like v1 without a service and passes `service` with one, that `retrieve` is the default, that `retrieve` with the filter off ignores a service, and `split_service_flag` (both flag forms, no flag, bad or missing value). No model, no key, no Chroma.

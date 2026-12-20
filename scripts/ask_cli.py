@@ -1,21 +1,27 @@
 """Ask a question and get an answer based on the help docs.
 
-Run with: uv run python -m scripts.ask_cli "my question"
+Run with: uv run python -m scripts.ask_cli "my question" [--service food]
 """
 
 import sys
 
+from scripts.cli_args import USAGE_SERVICE, split_service_flag
 from swaad.rag.answer import MissingApiKeyError, answer_question
 from swaad.rag.search import CollectionNotFoundError
 
 
 def main() -> None:
-    question = " ".join(sys.argv[1:]).strip()
+    try:
+        service, question = split_service_flag(sys.argv[1:])
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     if not question:
-        raise SystemExit('Usage: uv run python -m scripts.ask_cli "my question"')
+        raise SystemExit(
+            f'Usage: uv run python -m scripts.ask_cli "my question" [{USAGE_SERVICE}]'
+        )
 
     try:
-        answer = answer_question(question)
+        answer = answer_question(question, service=service)
     except MissingApiKeyError as exc:
         raise SystemExit(f"{exc}. Add it to .env (see .env.example).")
     except CollectionNotFoundError:

@@ -22,12 +22,14 @@ class Settings(BaseSettings):
     # Empty defaults so v0/ingestion/search work without a key; answer.py checks them.
     google_api_key: str = ""  # GOOGLE_API_KEY
     llm_model: str = ""  # LLM_MODEL, a Gemini Flash model name
-    # v2 switches (SPEC section 9). All off = same behaviour as v1.
-    hybrid_search: bool = False  # HYBRID_SEARCH: BM25 + vector, merged
-    rerank: bool = False  # RERANK: cross-encoder reranks the 20 candidates, keeps 4
+    # v2 switches (SPEC section 9). Defaults chosen from the eval results (see NOTES.md):
+    # hybrid and rerank scored below plain vector search, so they are off.
+    hybrid_search: bool = False  # HYBRID_SEARCH: BM25 + vector, merged (MRR 0.833 vs 0.887)
+    rerank: bool = False  # RERANK: cross-encoder reranks the 20 candidates (MRR 0.804)
     rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"  # RERANK_MODEL overrides
-    query_rewrite: bool = False  # QUERY_REWRITE (not built yet)
-    metadata_filter: bool = False  # METADATA_FILTER: service / topic arguments take effect
+    query_rewrite: bool = False  # QUERY_REWRITE: deferred, not built (needs multi-turn chat)
+    # On: with no service given it changes nothing; with one it helped (0.887 -> 0.941).
+    metadata_filter: bool = True  # METADATA_FILTER: service / topic arguments take effect
 
 
 @lru_cache  # first call builds Settings, later calls return the same object

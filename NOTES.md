@@ -13,7 +13,8 @@
 | v1-4-wrap-up | CLAUDE.md updated for v2 (scope, progress, baseline rule), NOTES.md row |a4d02dc|
 | v2-1-config-and-hybrid | 4 switches in Settings, rank-bm25 added, swaad/rag/retrieval.py (BM25 + RRF), eval `--hybrid` flag, tests/test_retrieval.py | 006ce53, 89d51b9 |
 | v2-2-rerank | swaad/rag/rerank.py (cross-encoder), `rerank` + `scorer` arguments in `retrieve()`, `rerank_score` on `SearchResult`, `rerank_model` setting, eval `--rerank` flag and mode line, tests/test_rerank.py | 73d6351 |
-| v2-3-metadata-filter | optional `service` / `topic` filter in `search()` (`build_where`) and `retrieve()` (BM25 side: `chunk_matches`, `filter_chunks`), label constants in constants.py, `metadata_filter` switch used, optional `service` per eval question (9 of 17), eval `--filter` flag, tests/test_metadata_filter.py | |
+| v2-3-metadata-filter | optional `service` / `topic` filter in `search()` (`build_where`) and `retrieve()` (BM25 side: `chunk_matches`, `filter_chunks`), label constants in constants.py, `metadata_filter` switch used, optional `service` per eval question (9 of 17), eval `--filter` flag, tests/test_metadata_filter.py | 756883d |
+| v2-4-wrap-up | `answer_question`, `ask_cli`, `search_cli` use `retrieve()`; `--service` flag (`scripts/cli_args.py`); `METADATA_FILTER` default on; deferred items and eval table in NOTES.md; CLAUDE.md for v3; tests/test_cli_wiring.py | |
 
 ## Decisions in v2
 
@@ -40,7 +41,7 @@
 
 - Model: `cross-encoder/ms-marco-MiniLM-L-6-v2` (SPEC), setting `rerank_model` / `RERANK_MODEL` (already in `.env.example`). About 22M parameters, 88 MB on disk, runs on CPU, downloads from Hugging Face on the first run only. Loaded once per process (`lru_cache`).
 - `retrieve(query, k, hybrid=None, rerank=None, ...)`: rerank off = unchanged v1/hybrid path (the scorer is never called). Rerank on = 20 candidates (vector top 20, or hybrid top 20), cross-encoder scores them, best k returned.
-- The reranker score is stored in the new `SearchResult.rerank_score` (None when rerank is off). `score` keeps its meaning (cosine or RRF). Scores are raw model outputs, not limited to 0..1. The "I don't know" threshold is v2-5, not built.
+- The reranker score is stored in the new `SearchResult.rerank_score` (None when rerank is off). `score` keeps its meaning (cosine or RRF). Scores are raw model outputs, not limited to 0..1. The "I don't know" threshold is deferred (see "Deferred from v2").
 - `rerank()` and `retrieve()` take a `scorer` function, so tests use a fake and never load the model.
 - Eval, 17 questions, top 4:
 
@@ -74,7 +75,35 @@
   | `--hybrid --rerank --filter` | 17/17 | 12/17 | 0.824 |
 
 - What changed with `--filter` (vector only): rag001 3 to 2, rag008 4 to 2, rag009 2 to 1; nothing got worse. Caveat: the filter gives this only because the question text names the service; a wrong service from the receptionist would hide the right doc (except `all` docs). Only 9 questions are filtered, so treat the gain as indicative.
-- METADATA_FILTER stays off by default. `answer.py` and `search_cli.py` do not use `retrieve()` yet.
+- METADATA_FILTER was off in v2-3; v2-4 turns it on by default (see "Decisions in v2-4").
+
+## Decisions in v2-4
+
+- `answer_question(question, k=4, llm=None, search_fn=retrieve, service=None)`. No service: `search_fn(question, k)` (the v1 call). With a service: `search_fn(question, k, service=service)`. `ask_cli` and `search_cli` call it / `retrieve()` and take `--service all|food|instamart` (or `--service=food`), parsed by `split_service_flag` in `scripts/cli_args.py` (plain list scan, same style as the `--hybrid` / `--filter` flags in eval_rag; no argparse). A bad value exits with a clear message.
+- Defaults (config.py and .env.example): HYBRID_SEARCH off (MRR 0.833 < 0.887), RERANK off (0.804, and loads an 88 MB model), QUERY_REWRITE off (not built), METADATA_FILTER **on** (no service = no change; with a service MRR 0.887 to 0.941 on the 9 labelled questions).
+- Because the filter is now on by default, a plain `uv run python -m scripts.eval_rag` runs filtered and prints MRR 0.941 (mode line: "vector only (v1) + service filter"). To reproduce the unfiltered baseline 0.887, set `METADATA_FILTER=false` (shell or .env). A real `.env` that already has `METADATA_FILTER=false` overrides the new default: change or delete that line to get the filter in the CLIs.
+
+### All eval results (17 questions, top 4)
+
+| Mode | hit@4 | rank-1 | MRR |
+|---|---|---|---|
+| Baseline: vector only | 17/17 | 14/17 | 0.887 |
+| Hybrid | 17/17 | 13/17 | 0.833 |
+| Rerank | 17/17 | 12/17 | 0.804 |
+| Hybrid + rerank | 17/17 | 12/17 | 0.804 |
+| Filter | 17/17 | 15/17 | 0.941 |
+| Filter + hybrid | 17/17 | 14/17 | 0.892 |
+| Filter + rerank | 17/17 | 12/17 | 0.824 |
+| Filter + hybrid + rerank | 17/17 | 12/17 | 0.824 |
+
+**Baseline to beat:** 0.887 unfiltered (all 17 questions); 0.941 filtered (only 9 questions name a service). Plain vector search is the best mode without a service; the filter helps when a service is known. Hybrid numbers were tuned on the same questions (optimistic).
+
+## Deferred from v2
+
+SPEC section 16 lists both items under v2. They are postponed, not removed.
+
+- **Query rewriting (`QUERY_REWRITE`)**: it turns a follow-up ("and for Instamart?") into a standalone question using the last 4 messages. With single questions there is nothing to rewrite, so it only helps multi-turn chat (v4 and later). The switch and the `LLM_MODEL_LITE` key exist but do nothing.
+- **"I don't know" reranker threshold**: the reranker scored worse than plain search, so its score is not a good signal for "nothing relevant". The Gemini prompt already says "I could not find that in the help docs." and the answer code gives no sources in that case. Revisit with a better reranker, or with no-answer questions in the eval.
 
 ## Decisions in v1-1
 

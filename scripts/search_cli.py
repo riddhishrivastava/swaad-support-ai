@@ -1,11 +1,13 @@
 """Search the help docs from the terminal.
 
-Run with: uv run python -m scripts.search_cli "my question"
+Run with: uv run python -m scripts.search_cli "my question" [--service food]
 """
 
 import sys
 
-from swaad.rag.search import CollectionNotFoundError, SearchResult, search
+from scripts.cli_args import USAGE_SERVICE, split_service_flag
+from swaad.rag.retrieval import retrieve
+from swaad.rag.search import CollectionNotFoundError, SearchResult
 
 PREVIEW_CHARS = 200
 
@@ -23,12 +25,17 @@ def format_result(rank: int, result: SearchResult) -> str:
 
 
 def main() -> None:
-    query = " ".join(sys.argv[1:]).strip()
+    try:
+        service, query = split_service_flag(sys.argv[1:])
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     if not query:
-        raise SystemExit('Usage: uv run python -m scripts.search_cli "my question"')
+        raise SystemExit(
+            f'Usage: uv run python -m scripts.search_cli "my question" [{USAGE_SERVICE}]'
+        )
 
     try:
-        results = search(query, k=4)
+        results = retrieve(query, k=4, service=service)
     except CollectionNotFoundError:
         raise SystemExit(
             "No index found. Run this first: uv run python -m scripts.ingest_docs"

@@ -7,7 +7,8 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from swaad.config import get_settings
-from swaad.rag.search import SearchResult, search
+from swaad.rag.retrieval import retrieve
+from swaad.rag.search import SearchResult
 
 NOT_FOUND_TEXT = "I could not find that in the help docs."
 
@@ -44,7 +45,7 @@ class LLMReply(BaseModel):
 # An "llm" is any function (system prompt, user prompt) -> LLMReply.
 # Tests pass a fake one, so no real API call is needed.
 LLMFn = Callable[[str, str], LLMReply]
-SearchFn = Callable[[str, int], list[SearchResult]]
+SearchFn = Callable[..., list[SearchResult]]  # called as (question, k) or (question, k, service=...)
 
 
 class MissingApiKeyError(Exception):
@@ -107,14 +108,21 @@ def answer_question(
     question: str,
     k: int = 4,
     llm: LLMFn | None = None,
-    search_fn: SearchFn = search,
+    search_fn: SearchFn = retrieve,
+    service: str | None = None,
 ) -> Answer:
-    """Search the help docs and answer the question from what was found."""
+    """Search the help docs and answer the question from what was found.
+
+    service (food / instamart / all) limits the search when METADATA_FILTER is on.
+    """
     if llm is None:
         _check_settings()  # fail before the slow search if the key is missing
         llm = call_gemini
 
-    results = search_fn(question, k)
+    if service is None:
+        results = search_fn(question, k)  # same call as v1
+    else:
+        results = search_fn(question, k, service=service)
     if not results:
         return Answer(text=NOT_FOUND_TEXT, sources=[])  # nothing to ground on: skip the LLM
 
