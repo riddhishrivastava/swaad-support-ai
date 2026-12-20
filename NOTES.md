@@ -15,7 +15,8 @@
 | v2-2-rerank | swaad/rag/rerank.py (cross-encoder), `rerank` + `scorer` arguments in `retrieve()`, `rerank_score` on `SearchResult`, `rerank_model` setting, eval `--rerank` flag and mode line, tests/test_rerank.py | 73d6351 |
 | v2-3-metadata-filter | optional `service` / `topic` filter in `search()` (`build_where`) and `retrieve()` (BM25 side: `chunk_matches`, `filter_chunks`), label constants in constants.py, `metadata_filter` switch used, optional `service` per eval question (9 of 17), eval `--filter` flag, tests/test_metadata_filter.py | 756883d |
 | v2-4-wrap-up | `answer_question`, `ask_cli`, `search_cli` use `retrieve()`; `--service` flag (`scripts/cli_args.py`); `METADATA_FILTER` default on; deferred items and eval table in NOTES.md; CLAUDE.md for v3; tests/test_cli_wiring.py |298d979 |
-| v3-1-rules-setup | 3 refund-limit settings, `swaad/rules/refunds.py` (RefundDecision, input models, 5 pure helpers, `check_refund_eligibility` stub), `tests/test_refund_rules.py` (43 pass, 39 wait for the body) | not committed yet |
+| v3-1-rules-setup | 3 refund-limit settings, `swaad/rules/refunds.py` (RefundDecision, input models, 5 pure helpers, `check_refund_eligibility` stub), `tests/test_refund_rules.py` (43 pass, 39 wait for the body) | d4b032c |
+| v3-2-check-refund-eligibility | `check_refund_eligibility` stages 1-2 in `swaad/rules/refunds.py`: guards (naive `now`, ownership), late-delivery path, missing/wrong item path, cancellation path. Stage 3 (the five limits) left as TODO comments for the user | 0632c6e |
 
 ## Decisions in v3-1
 
@@ -32,7 +33,7 @@
 - Order of checks: 1 ownership (an unknown order and someone else's order get the same message), 2 duplicate (approved/pending, same order + reason + item; rejected does not block), 3 order total cap (approved + pending + this one; refused, not cut), 4 abuse, 5 Rs 500 limit (exactly 50000 is automatic).
 - Item refunds: `item_id` is required, the item must belong to the order, and its status must match the reason (`missing` for missing_item, `wrong` for wrong_item).
 - Limits come from `Settings` (`MAX_AUTO_REFUND_PAISE`, `ABUSE_REFUND_COUNT`, `ABUSE_WINDOW_DAYS`); the Rs 50, 15 min and 30 min values are constants in `refunds.py`.
-- v3-2 stage 1 (guards and late-delivery path) was written by Claude Code at the user's request; the remaining stages are decided later.
+- v3-2 stages 1 and 2 (guards, late-delivery path, items, cancellation) written by Claude Code at the user's request; stage 3 (the five limits) is written by the user.
 - Status: 43 tests pass (helpers, models, settings). 39 tests for `check_refund_eligibility` fail with `NotImplementedError: TODO: check_refund_eligibility` until you write the body in v3-2.
 
 ## Docs to change for COD (v3-6, not changed in v3-1)

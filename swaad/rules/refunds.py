@@ -262,12 +262,85 @@ def check_refund_eligibility(
             explanation="The order was delivered late, so a late-delivery refund applies.",
         )
 
-    # Block 4: TODO: later stage (missing/wrong items, cancellation, limits 2-5)
-    return RefundDecision(
-        eligible=False,
-        amount_paise=0,
-        reason=reason,
-        method="none",
-        needs_human=False,
-        explanation="TODO: later stage",
-    )
+    # Block 4: missing or wrong item
+    if reason in ("missing_item", "wrong_item"):
+        # The customer must say which item
+        if item_id is None:
+            return RefundDecision(
+                eligible=False,
+                amount_paise=0,
+                reason=reason,
+                method="none",
+                needs_human=False,
+                explanation="Please tell me which item is affected.",
+            )
+        # Find the item in THIS order (an item id from another order does not count)
+        item = next(
+            (i for i in items if i.id == item_id and i.order_id == order.id), None
+        )
+        if item is None:
+            return RefundDecision(
+                eligible=False,
+                amount_paise=0,
+                reason=reason,
+                method="none",
+                needs_human=False,
+                explanation="I could not find that item in this order.",
+            )
+        # Item refunds only make sense once the order has arrived
+        if order.status != "delivered":
+            return RefundDecision(
+                eligible=False,
+                amount_paise=0,
+                reason=reason,
+                method="none",
+                needs_human=False,
+                explanation="The order has not been delivered yet, so I cannot refund a missing or wrong item.",
+            )
+        # The item's status must match what the customer says (missing_item -> "missing")
+        expected_status = "missing" if reason == "missing_item" else "wrong"
+        if item.status != expected_status:
+            return RefundDecision(
+                eligible=False,
+                amount_paise=0,
+                reason=reason,
+                method="none",
+                needs_human=False,
+                explanation=f"Our records do not show this item as {expected_status}, so I cannot refund it.",
+            )
+        # TODO (stage 3, user): the five limits go here, before this return
+        # (duplicate, order total, abuse, Rs 500 limit)
+        return RefundDecision(
+            eligible=True,
+            amount_paise=item_refund_amount_paise(item),
+            reason=reason,
+            method=choose_refund_method(reason, is_premium, order.payment_method),
+            needs_human=False,
+            explanation="The item was not delivered correctly, so a refund for the item applies.",
+        )
+
+    # Block 5: cancellation
+    if reason == "cancellation":
+        cancel = cancellation_rule(order.status, order.total_paise, order.payment_method)
+        if not cancel.allowed:
+            return RefundDecision(
+                eligible=False,
+                amount_paise=0,
+                reason=reason,
+                method="none",
+                needs_human=False,
+                explanation=cancel.explanation,
+            )
+        # TODO (stage 3, user): the five limits go here, before this return
+        # (duplicate, order total, abuse, Rs 500 limit)
+        return RefundDecision(
+            eligible=True,
+            amount_paise=cancel.refund_paise,  # 0 for COD
+            reason=reason,
+            method=choose_refund_method("cancellation", is_premium, order.payment_method),
+            needs_human=False,
+            explanation=cancel.explanation,
+        )
+
+    # Unreachable while Reason has only four values; keeps the function total
+    raise ValueError(f"unknown reason: {reason}")
