@@ -22,7 +22,8 @@
 | v3-5-agent | `uv add langchain` (brings langgraph), `swaad/llm.py` (`get_llm`, `MissingApiKeyError`), `llm_model_lite` setting, `swaad/agents/tool_wrapper.py` (hidden arguments, commit / rollback), `swaad/agents/support_agent.py` (`create_agent`, system prompt), `scripts/agent_cli.py`, `tests/fake_llm.py` + 3 test files; 389 tests pass | 85a6ef9 |
 | v3-6-wrap-up | Docs, SPEC section 6 and code made to agree (COD to wallet, no late refund before delivery, abuse wording "3 or more"); 9 help docs edited, 1 new COD section (49 chunks); index rebuilt, RAG eval re-run; CLAUDE.md for v4; NOTES, flow, bugs | 0609998 |
 | v4-0-orientation | Read-only: plan for v4 (sessions v4-1 to v4-8), 13 open questions answered | (no code) |
-| v4-1-state | `swaad/agents/state.py` (`Intent`, `SupportState`, `trace_event`, node names), `swaad/agents/receptionist.py` (`recent_messages` done; `classify_message` and `route` are TODO for the user), `tests/test_state.py`, `test_receptionist.py`, `test_route.py`; 411 pass, 36 wait for the user's two bodies | (not committed yet) |
+| v4-1-state | `swaad/agents/state.py` (`Intent`, `SupportState`, `trace_event`, node names), `swaad/agents/receptionist.py` (`recent_messages` done; `classify_message` and `route` are TODO for the user), `tests/test_state.py`, `test_receptionist.py`, `test_route.py`; 411 pass, 36 wait for the user's two bodies | c74e5a1 |
+| v4-2-records | `route()` and `classify_message()` bodies; 447 tests pass | (not committed yet) |
 
 ## v3 results (summary)
 
@@ -47,6 +48,9 @@
 - Guardrails: code only. Handoff summary: template only. One graph per conversation. `scripts/approve_cli.py` before the API (v5). `support_agent.py` and `agent_cli` stay unchanged.
 - v4-1: `Intent` class and `SupportState` are written by Claude (fields fixed by SPEC); the user writes the prompt and the model call. `route()` lives in `receptionist.py` (not `graph.py`). `classify_message` tests expect `llm.with_structured_output(Intent).invoke(...)`.
 - `trace` has an `operator.add` reducer: a node returns only its new events.
+- v4-2 authorship: The Intent class (v4-1) was written by Claude Code. The route() body and the classify_message body, including the receptionist prompt, were provided by the mentor chat at the user's request and typed in by the user; the user decides the category definitions and the meaning of abusive.
+- v4-2: abusive sentiment wins over category inside `route()`.
+- v4-2: the receptionist only sees the last 4 messages plus `active_agent`.
 
 ## Decisions in v3-6
 
