@@ -8,7 +8,7 @@ so the database never keeps half of a change.
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -125,8 +125,12 @@ def hide_review_reason(result: RefundDecision | ToolError) -> RefundDecision | T
     return result
 
 
-def build_tools(ctx: ToolContext) -> list[BaseTool]:
-    """The 8 agent tools. The inner functions take only the LLM-visible arguments."""
+def build_tools(ctx: ToolContext, names: Iterable[str] | None = None) -> list[BaseTool]:
+    """The agent tools. The inner functions take only the LLM-visible arguments.
+
+    `names=None` gives all 8 tools. A specialist passes the names it may use (in that order);
+    an unknown name raises ValueError so a typo is caught when the agent is built.
+    """
 
     def _list_my_orders(limit: int = 5, status: str | None = None) -> str:
         return ctx.run(lambda: list_my_orders(ctx.session, ctx.customer_id, limit, status), writes=False)
@@ -194,6 +198,13 @@ def build_tools(ctx: ToolContext) -> list[BaseTool]:
         (_create_handoff, "create_handoff", CreateHandoffArgs,
          "Ask a human agent to take over."),
     ]
+    if names is not None:
+        by_name = {spec[1]: spec for spec in specs}
+        wanted = list(names)
+        unknown = [n for n in wanted if n not in by_name]
+        if unknown:
+            raise ValueError(f"unknown tool name(s): {unknown}")
+        specs = [by_name[n] for n in wanted]  # only the wanted tools, in the given order
     tools: list[BaseTool] = []
     for func, name, args_schema, description in specs:
         tools.append(

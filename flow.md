@@ -144,7 +144,14 @@ Run with `uv run python -m scripts.agent_cli C0007`.
 1. `state.py` defines `Intent` (category, order_id hint, sentiment, reason), `SupportState` (the graph's shared notebook), `trace_event(...)` and the six node names.
 2. `SupportState.messages` merges with `add_messages`; `trace` merges with `operator.add`, so a node returns only what is new.
 3. `receptionist.recent_messages(messages)` keeps the last 4 messages.
-4. `classify_message(llm, messages, active_agent)` and `route(intent)` are stubs (`NotImplementedError`); the user writes them in v4-2. Nothing calls them yet (the graph comes in v4-5).
+4. `classify_message(llm, messages, active_agent)` and `route(intent)` are written (v4-2). Nothing calls them yet (the graph comes in v4-5).
+
+## 10e. The three specialists (`swaad/agents/specialists.py`) - v4-3
+
+1. `build_tools(ctx, names)` in `tool_wrapper.py` returns only the named tools (all 8 when `names` is None; unknown name = `ValueError`).
+2. `ORDER_TOOLS`, `REFUND_TOOLS`, `POLICY_TOOLS` list what each desk may use. Policy has no write tool; refund cannot cancel or track; order cannot refund or hand off.
+3. Each prompt is `COMMON_RULES` + the rules of that desk (split from the v3 `SYSTEM_PROMPT`).
+4. `build_order_agent`, `build_refund_agent`, `build_policy_agent` (`llm`, `ctx`) call `create_agent` with those tools and prompt. The graph (v4-5) will put them in nodes.
 
 ## 11. Tests
 
@@ -167,4 +174,5 @@ Run with `uv run pytest`.
 15. `tests/conftest.py` gives the fixture `db_session`: a fresh in-memory SQLite database with the 7 tables and a few rows (C0007, C0008, rider D001, orders O100231-O100233 and O100500), plus `add_order()` and a fixed `NOW`. `tests/test_tools_common.py`, `test_tools_orders.py` and `test_tools_help_docs.py` use it (help-docs tests use a fake `retrieve_fn`). No Postgres, no model, no Gemini.
 16. `tests/test_tools_refunds.py` (loader, check, `issue_refund`: double refund, ownership, pending rows, zero amount, messages), `test_tools_cancel.py` (paid, COD, pending, refused statuses, ownership, twice), `test_tools_handoff.py` (row, reuse, limits) and `test_tools_signatures.py` (exact LLM-visible arguments of all 8 tools, no amount / method, `TypeError` on an extra amount). Each write test also proves the tool does not commit (`rollback()` removes the rows). Same in-memory SQLite, no Gemini.
 17. `tests/fake_llm.py` is a fake chat model that replays scripted replies (text or tool calls). `tests/test_agent_tools.py` checks the wrapper (hidden arguments, commit after `issue_refund` / `cancel_order`, rollback on `ToolError` and on an exception, read tools never commit, neutral review text). `tests/test_agent_flow.py` runs scripted refund, failed-refund and handoff chats and checks the system prompt. `tests/test_llm.py` checks `get_llm` (missing key, lite fallback) without building a real model. The test database uses `StaticPool` so the agent's worker thread sees the same data.
-18. `tests/test_state.py` (Intent validation, reducers, trace shape) passes. `tests/test_receptionist.py` (`recent_messages` passes; `classify_message` uses a fake whose `with_structured_output` returns an `Intent`) and `tests/test_route.py` fail with `NotImplementedError: TODO: ...` until the user writes the two bodies.
+18. `tests/test_state.py` (Intent validation, reducers, trace shape) passes. `tests/test_receptionist.py` (`recent_messages` passes; `classify_message` uses a fake whose `with_structured_output` returns an `Intent`) and `tests/test_route.py` pass since v4-2.
+19. `tests/test_specialists.py` (16 tests, fake LLM): `build_tools(names)`, exact tool list of each desk, no hidden arguments, a desk cannot call a tool it does not own (no refund row, no handoff, order stays `placed`), happy paths, and the prompt split (every v3 rule keyword is in some prompt).

@@ -23,7 +23,8 @@
 | v3-6-wrap-up | Docs, SPEC section 6 and code made to agree (COD to wallet, no late refund before delivery, abuse wording "3 or more"); 9 help docs edited, 1 new COD section (49 chunks); index rebuilt, RAG eval re-run; CLAUDE.md for v4; NOTES, flow, bugs | 0609998 |
 | v4-0-orientation | Read-only: plan for v4 (sessions v4-1 to v4-8), 13 open questions answered | (no code) |
 | v4-1-state | `swaad/agents/state.py` (`Intent`, `SupportState`, `trace_event`, node names), `swaad/agents/receptionist.py` (`recent_messages` done; `classify_message` and `route` are TODO for the user), `tests/test_state.py`, `test_receptionist.py`, `test_route.py`; 411 pass, 36 wait for the user's two bodies | c74e5a1 |
-| v4-2-records | `route()` and `classify_message()` bodies; 447 tests pass | (not committed yet) |
+| v4-2-records | `route()` and `classify_message()` bodies; 447 tests pass | a399c26 |
+| v4-3-specialists | `build_tools(ctx, names)`, `swaad/agents/specialists.py` (order, refund, policy desks, split prompts), `tests/test_specialists.py`; 463 tests pass. Guardrails moved to v4-4 | (not committed yet) |
 
 ## v3 results (summary)
 
@@ -51,6 +52,17 @@
 - v4-2 authorship: The Intent class (v4-1) was written by Claude Code. The route() body and the classify_message body, including the receptionist prompt, were provided by the mentor chat at the user's request and typed in by the user; the user decides the category definitions and the meaning of abusive.
 - v4-2: abusive sentiment wins over category inside `route()`.
 - v4-2: the receptionist only sees the last 4 messages plus `active_agent`.
+
+## Decisions in v4-3
+
+- Split: v4-3 = specialists only. Guardrails (`guardrails.py`, `check_reply`) are v4-4; the promise wording is decided together with the user in that session.
+- Tool lists: order = `list_my_orders`, `get_order`, `track_rider`, `cancel_order`; refund = `list_my_orders`, `get_order`, `check_refund_eligibility`, `issue_refund`, `create_handoff` (list_my_orders added so a customer who types no order id can be helped); policy = `search_help_docs` only.
+- SPEC section 8 differs (refund desk there has `search_help_docs`, no `list_my_orders` / `create_handoff`). It will be updated in the v4-8 wrap-up.
+- `build_tools(ctx, names=None)`: `None` = all 8 (so `support_agent.py`, `agent_cli` and v3 tests are unchanged); an unknown name raises `ValueError`.
+- The v3 `SYSTEM_PROMPT` is untouched. Its 10 rules: 1, 2, 8, 9, 10 are one shared `COMMON_RULES` block; 4 (confirm cancel) is order only; 3, 5, 6 refund only; 7 policy only. A test checks every rule keyword is still in some prompt.
+- Order desk has no `create_handoff` (kept on purpose). If a cancel is refused it says so; "talk to a person" is routed by the receptionist on the next message.
+- Cancel confirmation is still a prompt rule here; v4-6 makes it a code `interrupt`.
+- A tool a desk does not own: the fake-LLM tests show the call is refused and nothing is written (no refund row, no handoff, order stays `placed`).
 
 ## Decisions in v3-6
 
