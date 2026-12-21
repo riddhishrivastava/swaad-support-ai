@@ -139,6 +139,13 @@ Run with `uv run python -m scripts.agent_cli C0007`.
 6. The model may call more tools (up to 12 steps), then writes the final reply. `reply_text` takes the text of the last message.
 7. `agent_cli` prints it and appends the user and assistant texts to its list, which is sent again next turn.
 
+## 10d. v4 state and receptionist (`swaad/agents/state.py`, `receptionist.py`) - in progress
+
+1. `state.py` defines `Intent` (category, order_id hint, sentiment, reason), `SupportState` (the graph's shared notebook), `trace_event(...)` and the six node names.
+2. `SupportState.messages` merges with `add_messages`; `trace` merges with `operator.add`, so a node returns only what is new.
+3. `receptionist.recent_messages(messages)` keeps the last 4 messages.
+4. `classify_message(llm, messages, active_agent)` and `route(intent)` are stubs (`NotImplementedError`); the user writes them in v4-2. Nothing calls them yet (the graph comes in v4-5).
+
 ## 11. Tests
 
 Run with `uv run pytest`.
@@ -160,3 +167,4 @@ Run with `uv run pytest`.
 15. `tests/conftest.py` gives the fixture `db_session`: a fresh in-memory SQLite database with the 7 tables and a few rows (C0007, C0008, rider D001, orders O100231-O100233 and O100500), plus `add_order()` and a fixed `NOW`. `tests/test_tools_common.py`, `test_tools_orders.py` and `test_tools_help_docs.py` use it (help-docs tests use a fake `retrieve_fn`). No Postgres, no model, no Gemini.
 16. `tests/test_tools_refunds.py` (loader, check, `issue_refund`: double refund, ownership, pending rows, zero amount, messages), `test_tools_cancel.py` (paid, COD, pending, refused statuses, ownership, twice), `test_tools_handoff.py` (row, reuse, limits) and `test_tools_signatures.py` (exact LLM-visible arguments of all 8 tools, no amount / method, `TypeError` on an extra amount). Each write test also proves the tool does not commit (`rollback()` removes the rows). Same in-memory SQLite, no Gemini.
 17. `tests/fake_llm.py` is a fake chat model that replays scripted replies (text or tool calls). `tests/test_agent_tools.py` checks the wrapper (hidden arguments, commit after `issue_refund` / `cancel_order`, rollback on `ToolError` and on an exception, read tools never commit, neutral review text). `tests/test_agent_flow.py` runs scripted refund, failed-refund and handoff chats and checks the system prompt. `tests/test_llm.py` checks `get_llm` (missing key, lite fallback) without building a real model. The test database uses `StaticPool` so the agent's worker thread sees the same data.
+18. `tests/test_state.py` (Intent validation, reducers, trace shape) passes. `tests/test_receptionist.py` (`recent_messages` passes; `classify_message` uses a fake whose `with_structured_output` returns an `Intent`) and `tests/test_route.py` fail with `NotImplementedError: TODO: ...` until the user writes the two bodies.

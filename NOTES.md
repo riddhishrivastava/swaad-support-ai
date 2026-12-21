@@ -20,10 +20,13 @@
 | v3-3-read-tools | `swaad/tools/` (`common.py` shared lookup + `ToolError`, `orders.py` list_my_orders / get_order / track_rider, `help_docs.py` search_help_docs), `scripts/tools_cli.py` (read-only real-DB check), `tests/conftest.py` (in-memory SQLite), 3 tool test files (38 tests)  | 4c3f0f9 |
 | v3-4-write-tools | `swaad/tools/refund_tools.py` (loader, `check_refund_eligibility`, `issue_refund`, `RefundResult` with messages), `order_actions.py` (`cancel_order`), `handoff.py` (`create_handoff`), `scripts/tools_cli.py` takes an optional reason (read-only check), 4 test files; 369 tests pass | bce4367 |
 | v3-5-agent | `uv add langchain` (brings langgraph), `swaad/llm.py` (`get_llm`, `MissingApiKeyError`), `llm_model_lite` setting, `swaad/agents/tool_wrapper.py` (hidden arguments, commit / rollback), `swaad/agents/support_agent.py` (`create_agent`, system prompt), `scripts/agent_cli.py`, `tests/fake_llm.py` + 3 test files; 389 tests pass | 85a6ef9 |
-| v3-6-wrap-up | Docs, SPEC section 6 and code made to agree (COD to wallet, no late refund before delivery, abuse wording "3 or more"); 9 help docs edited, 1 new COD section (49 chunks); index rebuilt, RAG eval re-run; CLAUDE.md for v4; NOTES, flow, bugs | |
+| v3-6-wrap-up | Docs, SPEC section 6 and code made to agree (COD to wallet, no late refund before delivery, abuse wording "3 or more"); 9 help docs edited, 1 new COD section (49 chunks); index rebuilt, RAG eval re-run; CLAUDE.md for v4; NOTES, flow, bugs | 0609998 |
+| v4-0-orientation | Read-only: plan for v4 (sessions v4-1 to v4-8), 13 open questions answered | (no code) |
+| v4-1-state | `swaad/agents/state.py` (`Intent`, `SupportState`, `trace_event`, node names), `swaad/agents/receptionist.py` (`recent_messages` done; `classify_message` and `route` are TODO for the user), `tests/test_state.py`, `test_receptionist.py`, `test_route.py`; 411 pass, 36 wait for the user's two bodies | (not committed yet) |
 
 ## v3 results (summary)
 
+- Tag v3 created on 0609998.
 - Built: rulebook (`swaad/rules/refunds.py`), 4 read tools, 4 write tools, `swaad/llm.py`, tool wrapper with hidden arguments and commit / rollback, single support agent, `agent_cli`. 389 tests pass (no Postgres, model or Gemini needed).
 - Docs vs code: a table of 9 mismatches was found in v3-6 and fixed (see "Decisions in v3-6").
 - RAG eval after the doc edits (17 questions, top 4): filtered hit@4 100%, rank-1 15/17, MRR 0.941 (same as before); unfiltered hit@4 100%, rank-1 14/17, MRR 0.892 (baseline 0.887; only rag008 moved, rank 4 to 3).
@@ -35,6 +38,15 @@
 - `create_handoff` leaves `order_id` NULL (the order id goes in the summary text).
 - Two sessions racing on the same refund are not handled (local single-user project).
 - Gemini warning seen in the v3-5 chat: `UserWarning: Model 'gemini-3.8-flash' uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored.` It is the same issue as bugs.md v1-2b (no new bug row). Answers are not fully repeatable; tests use a fake LLM.
+
+## Decisions in v4 (plan, v4-0 and v4-1)
+
+- Sessions: v4-1 state + stubs, v4-2 YOU write `classify_message` and `route`, v4-3 specialists (may merge with v4-4 guardrails), v4-5 graph + MemorySaver, v4-6 approval + cancel confirmation, v4-7 PostgresSaver (OPTIONAL, only after the user says go; `uv add langgraph-checkpoint-postgres` not run yet), v4-8 wrap-up. Core = v4-1 to v4-6.
+- Receptionist: `get_llm("lite")` + structured output, sees the last 4 messages + `active_agent`. `Intent.order_id` is a hint, never an identity.
+- Cancel confirmation = `interrupt` in the order agent, enforced in code (closes the v3 limit). Refunds keep the v3 flow: `issue_refund` writes `pending_approval`, the human step resolves it with `decided_by="human"`.
+- Guardrails: code only. Handoff summary: template only. One graph per conversation. `scripts/approve_cli.py` before the API (v5). `support_agent.py` and `agent_cli` stay unchanged.
+- v4-1: `Intent` class and `SupportState` are written by Claude (fields fixed by SPEC); the user writes the prompt and the model call. `route()` lives in `receptionist.py` (not `graph.py`). `classify_message` tests expect `llm.with_structured_output(Intent).invoke(...)`.
+- `trace` has an `operator.add` reducer: a node returns only its new events.
 
 ## Decisions in v3-6
 
@@ -202,6 +214,8 @@ Also keep the docs-vs-code check in mind: docs and code must state the same rule
 **Baseline to beat:** 0.887 unfiltered (all 17 questions); 0.941 filtered (only 9 questions name a service). Plain vector search is the best mode without a service; the filter helps when a service is known. Hybrid numbers were tuned on the same questions (optimistic).
 
 ## Deferred from v2
+
+- **Deferred again in v4 (decision v4-0):** query rewriting is skipped in v4; the receptionist sees the last 4 messages instead.
 
 SPEC section 16 lists both items under v2. They are postponed, not removed.
 
