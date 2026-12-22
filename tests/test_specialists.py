@@ -159,6 +159,15 @@ def test_rules_belong_to_the_right_desk() -> None:
     assert "create_handoff" not in ORDER_PROMPT + POLICY_PROMPT
 
 
+def test_all_prompts_ask_for_at_most_80_words() -> None:
+    """Matches MAX_REPLY_WORDS in guardrails.py, so the model aims for what the guardrail enforces."""
+    from swaad.agents.guardrails import MAX_REPLY_WORDS
+
+    assert MAX_REPLY_WORDS == 80
+    for prompt in (ORDER_PROMPT, REFUND_PROMPT, POLICY_PROMPT):
+        assert f"at most {MAX_REPLY_WORDS} words" in prompt
+
+
 def test_every_v3_rule_lands_in_a_prompt() -> None:
     """One keyword per v3 rule (1-10); each must still be in at least one specialist prompt."""
     keywords = [

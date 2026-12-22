@@ -24,7 +24,8 @@
 | v4-0-orientation | Read-only: plan for v4 (sessions v4-1 to v4-8), 13 open questions answered | (no code) |
 | v4-1-state | `swaad/agents/state.py` (`Intent`, `SupportState`, `trace_event`, node names), `swaad/agents/receptionist.py` (`recent_messages` done; `classify_message` and `route` are TODO for the user), `tests/test_state.py`, `test_receptionist.py`, `test_route.py`; 411 pass, 36 wait for the user's two bodies | c74e5a1 |
 | v4-2-records | `route()` and `classify_message()` bodies; 447 tests pass | a399c26 |
-| v4-3-specialists | `build_tools(ctx, names)`, `swaad/agents/specialists.py` (order, refund, policy desks, split prompts), `tests/test_specialists.py`; 463 tests pass. Guardrails moved to v4-4 | (not committed yet) |
+| v4-3-specialists | `build_tools(ctx, names)`, `swaad/agents/specialists.py` (order, refund, policy desks, split prompts), `tests/test_specialists.py`; 463 tests pass. Guardrails moved to v4-4 | eca5ec8 |
+| v4-4-guardrails | `swaad/agents/guardrails.py` (`ConversationFacts`, `GuardrailResult`, `collect_facts`, `check_reply`, editable word lists), `tests/test_guardrails.py` (58 tests), "at most 80 words" in `COMMON_RULES` + test; 521 tests pass | (not committed yet) |
 
 ## v3 results (summary)
 
@@ -52,6 +53,26 @@
 - v4-2 authorship: The Intent class (v4-1) was written by Claude Code. The route() body and the classify_message body, including the receptionist prompt, were provided by the mentor chat at the user's request and typed in by the user; the user decides the category definitions and the meaning of abusive.
 - v4-2: abusive sentiment wins over category inside `route()`.
 - v4-2: the receptionist only sees the last 4 messages plus `active_agent`.
+
+## Decisions in v4-4
+
+- Code only, no LLM. `collect_facts(messages, customer_id)` reads the whole thread: `*_paise` numbers and `order_id` values from tool JSON (any depth), amounts printed in `search_help_docs` excerpts, order ids the customer typed. The AI's own words never become facts.
+- Pending refund: tracked by `refund_id`, latest status wins (a later `approved` clears it). A `needs_human=true` decision counts as pending until a refund record appears.
+- `check_reply` reports all problems: unknown amount, promise phrase, pending wording, unknown order id, other customer id, too long. Phone numbers are masked (`98XXXXXX21`) in `GuardrailResult.reply` and do not fail.
+- Lists are constants at the top of the file: `PROMISE_PHRASES` (no "promise"), `PENDING_BANNED_PHRASES`, `NEGATION_WORDS`, `NEGATION_WINDOW = 2`, `MAX_REPLY_WORDS = 80`.
+- Negation: a pending phrase is skipped when "not / no / nothing / never" is within the 2 words before it, in the same sentence. Needed because the tool's own message says "nothing has been paid yet". "No problem, your refund has been approved" is still blocked.
+- No derived quantity x price amounts. Money parsing is integer only (`to_paise`); more than 2 decimals = unknown amount.
+- Rule 4 of `COMMON_RULES` now says "at most 80 words" (test ties it to `MAX_REPLY_WORDS`).
+- The retry ("regenerate once, then handoff") and the node live in v4-5; `problems` is meant as the hint for the retry.
+
+## Known limits of the guardrails
+
+- An amount is accepted anywhere if it is true anywhere in this customer's tool results or help-doc excerpts (for example the order subtotal Rs 220 passes where the refund was Rs 110).
+- No timeline checks ("within 5-7 days" is not verified).
+- Amounts the customer types are not facts; only their order ids may be echoed.
+- A policy answer such as "refunds are processed within..." is blocked while a refund is pending (goes to retry / handoff in v4-5).
+- Negation matching is word-based: "isn't" or "hasn't" do not count (only not, no, nothing, never).
+- Hard 80-word limit: long policy answers will fail and need a retry.
 
 ## Decisions in v4-3
 

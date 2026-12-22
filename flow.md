@@ -153,6 +153,12 @@ Run with `uv run python -m scripts.agent_cli C0007`.
 3. Each prompt is `COMMON_RULES` + the rules of that desk (split from the v3 `SYSTEM_PROMPT`).
 4. `build_order_agent`, `build_refund_agent`, `build_policy_agent` (`llm`, `ctx`) call `create_agent` with those tools and prompt. The graph (v4-5) will put them in nodes.
 
+## 10f. Guardrails (`swaad/agents/guardrails.py`) - v4-4
+
+1. `collect_facts(messages, customer_id)` walks the thread's messages. Tool results (JSON) give amounts, order ids and refund statuses; help-doc excerpts give printed amounts; the customer's own messages give order ids they typed.
+2. `check_reply(reply, facts)` checks money (integer paise), promise phrases, wording while a refund is pending, unknown order ids / other customer ids and the 80-word limit. It masks phone numbers and returns `GuardrailResult(passed, reply, problems)`.
+3. Nothing calls it yet. In v4-5 each specialist's reply goes through it in `guardrail_check`: on a fail, regenerate once with `problems` as the hint, then hand off.
+
 ## 11. Tests
 
 Run with `uv run pytest`.
@@ -176,3 +182,4 @@ Run with `uv run pytest`.
 17. `tests/fake_llm.py` is a fake chat model that replays scripted replies (text or tool calls). `tests/test_agent_tools.py` checks the wrapper (hidden arguments, commit after `issue_refund` / `cancel_order`, rollback on `ToolError` and on an exception, read tools never commit, neutral review text). `tests/test_agent_flow.py` runs scripted refund, failed-refund and handoff chats and checks the system prompt. `tests/test_llm.py` checks `get_llm` (missing key, lite fallback) without building a real model. The test database uses `StaticPool` so the agent's worker thread sees the same data.
 18. `tests/test_state.py` (Intent validation, reducers, trace shape) passes. `tests/test_receptionist.py` (`recent_messages` passes; `classify_message` uses a fake whose `with_structured_output` returns an `Intent`) and `tests/test_route.py` pass since v4-2.
 19. `tests/test_specialists.py` (16 tests, fake LLM): `build_tools(names)`, exact tool list of each desk, no hidden arguments, a desk cannot call a tool it does not own (no refund row, no handoff, order stays `placed`), happy paths, and the prompt split (every v3 rule keyword is in some prompt).
+20. `tests/test_guardrails.py` (58 tests, no network, no database): integer money parsing, facts from real result models, each promise and pending phrase, the negation window, ids, phone masking and the 80-word limit. A source scan checks the file has no decimal-number type.
