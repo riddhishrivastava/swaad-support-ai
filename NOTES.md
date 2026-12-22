@@ -25,7 +25,8 @@
 | v4-1-state | `swaad/agents/state.py` (`Intent`, `SupportState`, `trace_event`, node names), `swaad/agents/receptionist.py` (`recent_messages` done; `classify_message` and `route` are TODO for the user), `tests/test_state.py`, `test_receptionist.py`, `test_route.py`; 411 pass, 36 wait for the user's two bodies | c74e5a1 |
 | v4-2-records | `route()` and `classify_message()` bodies; 447 tests pass | a399c26 |
 | v4-3-specialists | `build_tools(ctx, names)`, `swaad/agents/specialists.py` (order, refund, policy desks, split prompts), `tests/test_specialists.py`; 463 tests pass. Guardrails moved to v4-4 | eca5ec8 |
-| v4-4-guardrails | `swaad/agents/guardrails.py` (`ConversationFacts`, `GuardrailResult`, `collect_facts`, `check_reply`, editable word lists), `tests/test_guardrails.py` (58 tests), "at most 80 words" in `COMMON_RULES` + test; 521 tests pass | (not committed yet) |
+| v4-4-guardrails | `swaad/agents/guardrails.py` (`ConversationFacts`, `GuardrailResult`, `collect_facts`, `check_reply`, editable word lists), `tests/test_guardrails.py` (58 tests), "at most 80 words" in `COMMON_RULES` + test; 521 tests pass | dffe5cb |
+| v4-5-graph | `swaad/agents/graph.py` (`build_graph`, 8 nodes, retry, template handoff, `MemorySaver`), `scripts/graph_cli.py`, `tests/test_graph.py` (17 tests), 2 new `SupportState` fields; 538 tests pass | (not committed yet) |
 
 ## v3 results (summary)
 
@@ -53,6 +54,34 @@
 - v4-2 authorship: The Intent class (v4-1) was written by Claude Code. The route() body and the classify_message body, including the receptionist prompt, were provided by the mentor chat at the user's request and typed in by the user; the user decides the category definitions and the meaning of abusive.
 - v4-2: abusive sentiment wins over category inside `route()`.
 - v4-2: the receptionist only sees the last 4 messages plus `active_agent`.
+
+## Decisions in v4-5
+
+- Authorship: `graph.py` was written by Claude Code at the plan's request (no "TODO for me" function in this session).
+- `build_graph(llm, session, customer_id, thread_id, checkpointer, lite_llm=None, now_fn=None)`. `lite_llm` is the receptionist's model (None = `llm`); `now_fn` is the clock for tests. One graph per conversation.
+- `SupportState` got two fields: `guardrail_retries: int` and `guardrail_problems: list[str]`. The receptionist resets both at the start of each message. (SPEC section 8 to be updated in v4-8.) The second field was not in the plan: the retry hint and the handoff summary both need the problems, and the draft is removed.
+- Retry: a failed draft is removed with `RemoveMessage`. The first failure runs the SAME desk again; the problems go to it as a hint in that one call only. The hint is never saved (a saved human message would make ids in it count as facts). The second failure goes to `handoff`. Tool results of the first try stay in the thread (the rulebook's duplicate rule blocks a second `issue_refund`).
+- An empty reply (no text) counts as a failure with the problem code `empty_reply`.
+- `handoff` uses a template summary and `create_handoff` through `ctx.run` (commit / rollback); it cannot fail: if saving fails the customer still gets the fixed text. It sets `active_agent` to None and `handoff_id`.
+- `respond_directly` and `refuse` are fixed texts, no model call. `handoff`, `respond_directly` and `refuse` go straight to END (no guardrail pass). A test checks the three fixed texts would pass `check_reply`.
+- The customer-facing texts are constants at the top of `graph.py`: `GREETING_TEXT`, `OUT_OF_SCOPE_TEXT`, `HANDOFF_CUSTOMER_TEXT` (and `RETRY_HINT_TEMPLATE`).
+- The receptionist reads `chat_only(messages)`: human messages and AI messages with text, never tool calls or tool results, so the window of 4 cannot start with a tool result.
+- Desk nodes run the desk agent with `recursion_limit = RECURSION_LIMIT` (12) and return only the new messages.
+- `pending_refund` stays unused until v4-6. A refund over the limit still becomes `pending_approval` as in v3.
+- Model calls per message (typical): small talk / out of scope / handoff 1; policy 3; order 3-4; refund 4-5; a guardrail retry adds 1-2. Guardrails and handoff use none.
+
+### Known limits of v4-5
+
+- If a model call fails in the middle of a message (rate limit), the steps that already finished stay saved: the customer's message and the receptionist's intent are in the thread, and typing the message again adds it a second time.
+- A retry can not undo a write that already happened (for example a refund issued before the reply was rejected); the reply is redone only.
+- Memory is RAM only (`MemorySaver`): gone when the CLI or the process ends. `PostgresSaver` is v4-7 (optional).
+- Cancel confirmation is still a prompt rule (v4-6).
+
+### Deferred (from v4-5)
+
+- Trimming to the last 20 messages before model calls (SPEC section 11). Cutting between a tool call and its result breaks Gemini, so it needs care.
+- The customer-context summary (orders and refunds in the last 30 days, premium flag) for the receptionist's prompt.
+- Query rewriting (`QUERY_REWRITE`), already deferred in v4-0.
 
 ## Decisions in v4-4
 

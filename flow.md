@@ -159,6 +159,21 @@ Run with `uv run python -m scripts.agent_cli C0007`.
 2. `check_reply(reply, facts)` checks money (integer paise), promise phrases, wording while a refund is pending, unknown order ids / other customer ids and the 80-word limit. It masks phone numbers and returns `GuardrailResult(passed, reply, problems)`.
 3. Nothing calls it yet. In v4-5 each specialist's reply goes through it in `guardrail_check`: on a fail, regenerate once with `problems` as the hint, then hand off.
 
+## 10g. The graph (`swaad/agents/graph.py`, `scripts/graph_cli.py`) - v4-5
+
+Run with `uv run python -m scripts.graph_cli C0007` (real Gemini, real DB, memory in RAM).
+
+1. `build_graph(llm, session, customer_id, thread_id, checkpointer, lite_llm, now_fn)` makes one `ToolContext`, the 3 desks and the compiled graph. The checkpointer is a `MemorySaver`; the `thread_id` in the invoke config is the conversation.
+2. START -> `receptionist` node: `classify_message` reads `chat_only(messages)` (no tool calls or results) plus `active_agent`, returns an `Intent`. The node also writes `customer_id` from the session and resets `guardrail_retries` / `guardrail_problems`.
+3. `route(intent)` is the conditional edge: order desk, refund desk, policy desk, `handoff`, `respond_directly` or `refuse`.
+4. A desk node runs its agent on the saved messages and returns only the NEW messages, sets `active_agent`, and adds trace events (one per tool call, one "reply drafted").
+5. `guardrail_check` runs `collect_facts` + `check_reply` on the last AI message. Passed: phone numbers are masked in place and the graph ends. Failed: the draft is removed (`RemoveMessage`), `guardrail_retries` goes up, `guardrail_problems` is filled.
+6. After a failure, the first time the SAME desk runs again. The problems are added as a hint to that one call only (not saved, so they cannot become facts). The second failure goes to `handoff`.
+7. `handoff` builds a template summary (category, sentiment, order id hint, problems, the customer's last words), calls `create_handoff` through `ctx.run` (commit / rollback), and answers with the fixed text `HANDOFF_CUSTOMER_TEXT`. If saving fails the customer still gets the fixed text.
+8. `respond_directly` and `refuse` answer with fixed texts. Neither calls a model. The three fixed-text nodes go straight to END.
+9. Fixed customer texts live as constants at the top of `graph.py` (`GREETING_TEXT`, `OUT_OF_SCOPE_TEXT`, `HANDOFF_CUSTOMER_TEXT`, `RETRY_HINT_TEMPLATE`).
+10. `tests/test_graph.py` (17 tests, fake models): every route, the retry, the guardrail handoff, phone masking, memory across two turns, another thread starts empty, `customer_id` from the session.
+
 ## 11. Tests
 
 Run with `uv run pytest`.

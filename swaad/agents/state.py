@@ -51,6 +51,8 @@ class SupportState(TypedDict):
     active_agent: str | None  # which specialist is in the middle of a conversation
     pending_refund: RefundDecision | None
     handoff_id: str | None
+    guardrail_retries: int  # v4-5: how many times the reply failed the check this message (0, 1 or 2)
+    guardrail_problems: list[str]  # v4-5: problems of the last failed reply ([] = nothing to fix)
     trace: Annotated[list[dict[str, Any]], operator.add]  # operator.add = new events are appended
 
 
