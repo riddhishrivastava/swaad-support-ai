@@ -71,6 +71,8 @@
 - `approve_cli` (`list`, `approve <id> [note]`, `reject <id> [note]`) updates the row only. MemorySaver lives in the chat program's memory, so another program cannot resume the graph. `graph_cli` has a DEV-ONLY admin line (a / r / Enter = later) that resumes the real graph in the same program.
 - A rejected refund after a cancel leaves the order cancelled.
 
+- v4-6b (503 retry): the Google SDK already retried 503 (default codes 408, 429, 500, 502, 503, 504, 529); `max_retries=6` gave only about 31 s of waiting. `get_llm` now uses `LLM_MAX_ATTEMPTS = 7` (`swaad/llm.py`): waits 1, 2, 4, 8, 16, 32 s, at most about 70 s per model call; 429 and 503 share it. The cap is per model call, so a message with 4-5 calls can wait longer in a long outage. Retries are silent (no log, decided). The user's live 503 failure was NOT reproduced here (no network in tests); the tests use fake errors only. Not yet seen with real Gemini.
+
 ### Known limits of v4-6
 
 - A new customer message sent while the thread is still paused (for example after an API error during a resume) has not been tested: what LangGraph does with fresh input on a paused thread is a v4-7 item. `graph_cli` always resolves a pause in the same turn.
