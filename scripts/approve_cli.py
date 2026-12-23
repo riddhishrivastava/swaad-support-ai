@@ -6,7 +6,7 @@
 
 It only changes the refunds row (status + decided_by="human"). It cannot wake a paused graph:
 MemorySaver lives in the memory of the chat program. The customer hears about the decision
-on their next message. (After v4-7, PostgresSaver will let this script resume the graph too.)
+on their next message. (After v5-0, PostgresSaver will let this script resume the graph too.)
 """
 
 import sys

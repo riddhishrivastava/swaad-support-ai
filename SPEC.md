@@ -211,7 +211,11 @@ class SupportState(TypedDict):
     active_agent: str | None
     pending_refund: RefundDecision | None
     handoff_id: str | None
-    trace: list[dict]                # agent + tool events for the UI panel
+    guardrail_retries: int           # v4: failed reply checks for this message (0, 1, 2)
+    guardrail_problems: list[str]    # v4: problems of the last failed reply
+    pending_approvals: list[int]     # v4: refund ids waiting for a human
+    trace: Annotated[list[dict], operator.add]  # agent + tool events for the UI panel
+    # pending_refund is kept but not used in v4 (the refund row itself holds the pending state)
 
 class Intent(BaseModel):             # receptionist output (TODO for me: prompt + model)
     category: Literal["order_status","refund","cancel","policy_question",
@@ -223,7 +227,7 @@ class Intent(BaseModel):             # receptionist output (TODO for me: prompt 
 
 **Graph:**
 ```
-START → receptionist → route()
+START → check_decisions → receptionist → route()
   order_status, cancel                                     → order_agent
   refund                                                   → refund_agent
   policy_question                                          → policy_agent
@@ -231,10 +235,15 @@ START → receptionist → route()
   small_talk                                               → respond_directly
   out_of_scope                                             → refuse
 specialists → guardrail_check → END
-refund_agent: if decision.needs_human → human_approval (interrupt) → guardrail_check
+  guardrail_check failed once  → the same specialist again (problems as a one-call hint)
+  guardrail_check failed twice → handoff
+  guardrail_check passed and this message left a refund pending_approval → human_approval (interrupt) → END
+handoff, respond_directly, refuse → END (fixed texts, no guardrail pass)
 ```
-- Each specialist is a small tool-calling agent (LangGraph prebuilt ReAct agent is fine) with **only its own tools**: order agent → `list_my_orders`, `get_order`, `track_rider`, `cancel_order`; refund agent → `get_order`, `check_refund_eligibility`, `issue_refund`, `search_help_docs`; policy agent → `search_help_docs`.
-- `route()` is a **TODO for me**.
+- `check_decisions` (first node): for each id in `pending_approvals`, if a human decided it since the last message, the customer gets one fixed sentence before the new message is handled.
+- The receptionist uses the lite model and sees only the last 4 chat messages (no tool calls or results) plus `active_agent`.
+- Each specialist is a small tool-calling agent (`langchain.agents.create_agent`) with **only its own tools**: order agent → `list_my_orders`, `get_order`, `track_rider`, `cancel_order`; refund agent → `list_my_orders`, `get_order`, `check_refund_eligibility`, `issue_refund`, `create_handoff`; policy agent → `search_help_docs`.
+- `route()` was written by the user (v4-2).
 - Every node appends to `state["trace"]`: `{"agent": ..., "event": "tool_call" | "decision", "detail": ...}`.
 
 ---
@@ -265,11 +274,19 @@ refund_agent: if decision.needs_human → human_approval (interrupt) → guardra
 
 ## 11. Memory and human approval
 
-- **Checkpointer:** `PostgresSaver` from `langgraph-checkpoint-postgres` (use the **sync** saver; on Windows avoid async psycopg, or set `asyncio.WindowsSelectorEventLoopPolicy()` if async is needed). `thread_id` = conversation id.
-- **Short-term memory:** message history per thread, trimmed to the last 20 messages before LLM calls.
-- **Customer context:** at the start of a conversation, load a short summary (orders and refunds in the last 30 days, premium flag) into the receptionist's prompt.
-- **Human approval:** when `needs_human` is true, the refund agent calls `interrupt({...decision, "summary": ...})`. The admin approves/rejects via the API; the graph resumes with `Command(resume={"approved": bool, "note": str})`, then writes the refund with `decided_by="human"`.
-- **Handoff:** `create_handoff` writes a ticket with a 2–3 sentence summary; the customer is told a human will reply.
+**Built in v4:**
+- **Checkpointer:** `MemorySaver` (RAM). `thread_id` = conversation id; one graph per conversation. Memory is lost when the program ends.
+- **Short-term memory:** the whole message history of the thread is kept and sent to the desks (the receptionist sees only the last 4 chat messages).
+- **Cancel confirmation:** `cancel_order` (order desk) first checks read-only that the order can be cancelled, then calls `interrupt({"kind": "cancel_confirmation", ...})`. The program asks the customer; code (`is_yes`, a strict word list) turns the answer into `Command(resume={"confirmed": bool})`. Only `True` cancels. The model never sees the word list.
+- **Human approval:** `issue_refund` (or the refund inside `cancel_order`) writes a `pending_approval` row when `needs_human` is true. After the guardrail passes, the `human_approval` node calls `interrupt({"kind": "refund_approval", refund_id, customer_id, order_id, amount_paise, reason, method})`. Resume value: `Command(resume={"approved": True | False | None, "note": str})`; `None` = decide later (the id stays in `pending_approvals`). `resolve_refund` sets `approved` / `rejected` and `decided_by="human"`; amount and method never change. It is not an agent tool.
+- **Decision made elsewhere:** `scripts/approve_cli` changes the row only. At the customer's next message `check_decisions` tells them once.
+- **Handoff:** `create_handoff` writes a ticket. In v4 the summary is a template (category, sentiment, order id hint, problems, the customer's last words); no model call. The customer is told a human will reply.
+
+**Planned (not built yet):**
+- **v5-0:** `PostgresSaver` from `langgraph-checkpoint-postgres` (sync saver; on Windows avoid async psycopg, or set `asyncio.WindowsSelectorEventLoopPolicy()`), so the API and `approve_cli` can resume a paused graph; this needs a way to find the thread of a refund. Also test a new message on a paused thread.
+- Trim the history to the last 20 messages before LLM calls (do not cut between a tool call and its result).
+- Customer context: at the start of a conversation, a short summary (orders and refunds in the last 30 days, premium flag) in the receptionist's prompt.
+- The admin approves / rejects through the API (v5).
 
 ---
 
@@ -345,7 +362,7 @@ Tags: `order_status`, `late_delivery`, `missing_item`, `cancel`, `policy`, `hand
 | v2 | Hybrid search, reranking, query rewriting, metadata filters | 9 (advanced) |
 | v3 | Business rules, tools, single tool-calling agent, rule tests | 6, 7 |
 | v4 | Multi-agent graph, guardrails, human approval, memory | 8, 10, 11 |
-| v5 | Conversation evals, FastAPI, Streamlit UI | 12, 13, 15 |
+| v5 | v5-0 PostgresSaver memory first, then conversation evals, FastAPI, Streamlit UI | 11 (memory), 12, 13, 15 |
 | v6 | MCP server; optional Langfuse tracing; optional GitHub Actions running pytest | 14 |
 | v7 | README (problem, architecture, eval results, how to run locally, demo video), push to GitHub | — |
 

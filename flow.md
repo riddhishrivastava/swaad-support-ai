@@ -138,30 +138,34 @@ Run with `uv run python -m scripts.agent_cli C0007`.
 5. `run` takes a lock, calls the tool, then: write tool + success = `commit()`; `ToolError` or exception = `rollback()`. The result goes back to the model as JSON text. For `check_refund_eligibility`, `hide_review_reason` first replaces the explanation with "This needs a team member's review." when `needs_human` is true.
 6. The model may call more tools (up to 12 steps), then writes the final reply. `reply_text` takes the text of the last message.
 7. `agent_cli` prints it and appends the user and assistant texts to its list, which is sent again next turn.
+8. (v4-6b) `get_llm` builds Gemini with `LLM_MAX_ATTEMPTS = 7`: a 503 or 429 is retried silently, waiting 1, 2, 4, 8, 16, 32 s, so one model call waits at most about 70 s before the error reaches the caller.
 
-## 10d. v4 state and receptionist (`swaad/agents/state.py`, `receptionist.py`) - in progress
+## 10d. v4 state and receptionist (`swaad/agents/state.py`, `receptionist.py`)
 
 1. `state.py` defines `Intent` (category, order_id hint, sentiment, reason), `SupportState` (the graph's shared notebook), `trace_event(...)` and the six node names.
 2. `SupportState.messages` merges with `add_messages`; `trace` merges with `operator.add`, so a node returns only what is new.
 3. `receptionist.recent_messages(messages)` keeps the last 4 messages.
-4. `classify_message(llm, messages, active_agent)` and `route(intent)` are written (v4-2). Nothing calls them yet (the graph comes in v4-5).
+4. `classify_message(llm, messages, active_agent)` and `route(intent)` are written (v4-2). The graph's `receptionist` node and conditional edge call them (flow 10g).
+5. `SupportState` has 10 fields; v4-5 added `guardrail_retries` and `guardrail_problems`, v4-6 added `pending_approvals`. `pending_refund` is not used.
 
 ## 10e. The three specialists (`swaad/agents/specialists.py`) - v4-3
 
 1. `build_tools(ctx, names)` in `tool_wrapper.py` returns only the named tools (all 8 when `names` is None; unknown name = `ValueError`).
 2. `ORDER_TOOLS`, `REFUND_TOOLS`, `POLICY_TOOLS` list what each desk may use. Policy has no write tool; refund cannot cancel or track; order cannot refund or hand off.
 3. Each prompt is `COMMON_RULES` + the rules of that desk (split from the v3 `SYSTEM_PROMPT`).
-4. `build_order_agent`, `build_refund_agent`, `build_policy_agent` (`llm`, `ctx`) call `create_agent` with those tools and prompt. The graph (v4-5) will put them in nodes.
+4. `build_order_agent`, `build_refund_agent`, `build_policy_agent` (`llm`, `ctx`) call `create_agent` with those tools and prompt. The graph (v4-5, flow 10g) puts them in nodes. The refund desk also has `list_my_orders` and `create_handoff` (SPEC section 8 says the same since v4-7).
 
 ## 10f. Guardrails (`swaad/agents/guardrails.py`) - v4-4
 
 1. `collect_facts(messages, customer_id)` walks the thread's messages. Tool results (JSON) give amounts, order ids and refund statuses; help-doc excerpts give printed amounts; the customer's own messages give order ids they typed.
 2. `check_reply(reply, facts)` checks money (integer paise), promise phrases, wording while a refund is pending, unknown order ids / other customer ids and the 80-word limit. It masks phone numbers and returns `GuardrailResult(passed, reply, problems)`.
-3. Nothing calls it yet. In v4-5 each specialist's reply goes through it in `guardrail_check`: on a fail, regenerate once with `problems` as the hint, then hand off.
+3. The graph's `guardrail_check` node calls it on every desk reply (flow 10g): on a fail, regenerate once with `problems` as the hint, then hand off.
 
 ## 10g. The graph (`swaad/agents/graph.py`, `scripts/graph_cli.py`) - v4-5
 
 Run with `uv run python -m scripts.graph_cli C0007` (real Gemini, real DB, memory in RAM).
+
+Since v4-6 the graph starts with `check_decisions` (START -> check_decisions -> receptionist) and `guardrail_check` can go to `human_approval` (flow 12). SPEC section 8 shows the picture.
 
 1. `build_graph(llm, session, customer_id, thread_id, checkpointer, lite_llm, now_fn)` makes one `ToolContext`, the 3 desks and the compiled graph. The checkpointer is a `MemorySaver`; the `thread_id` in the invoke config is the conversation.
 2. START -> `receptionist` node: `classify_message` reads `chat_only(messages)` (no tool calls or results) plus `active_agent`, returns an `Intent`. The node also writes `customer_id` from the session and resets `guardrail_retries` / `guardrail_problems`.
@@ -198,7 +202,8 @@ Run with `uv run pytest`.
 18. `tests/test_state.py` (Intent validation, reducers, trace shape) passes. `tests/test_receptionist.py` (`recent_messages` passes; `classify_message` uses a fake whose `with_structured_output` returns an `Intent`) and `tests/test_route.py` pass since v4-2.
 19. `tests/test_specialists.py` (16 tests, fake LLM): `build_tools(names)`, exact tool list of each desk, no hidden arguments, a desk cannot call a tool it does not own (no refund row, no handoff, order stays `placed`), happy paths, and the prompt split (every v3 rule keyword is in some prompt).
 20. `tests/test_guardrails.py` (58 tests, no network, no database): integer money parsing, facts from real result models, each promise and pending phrase, the negation window, ids, phone masking and the 80-word limit. A source scan checks the file has no decimal-number type.
-21. v4-6: `tests/test_approvals.py` (12): `resolve_refund` (approve, reject, amount and method unchanged, decided / agent-approved / unknown rows refused, naive clock refused), the 8 tool names are unchanged and the tool / desk modules never import `approvals`. `tests/test_cancel_confirmation.py` (24): the model calls `cancel_order` with no question and the graph still pauses (order stays `placed`); yes cancels and writes the refund; no leaves everything; a preparing or someone else's order gets no question; `is_yes` word tables. `tests/test_approval_graph.py` (9): big refund pauses with the payload, approve / reject / decide-later, a decision made elsewhere is told once at the next message, no notice while still pending, automatic refund never pauses, a cancel with a pending refund pauses twice (customer yes, then human), the notice texts pass `check_reply`. `tests/test_approval_cli.py` (5): the dev admin prompt and reply printing. All use the fake LLM, in-memory SQLite and `MemorySaver`.
+21. v4-6b: `tests/test_llm.py` also checks the 503 / 429 retry budget with fake errors (no network, no real waiting). Test total after v4-7: 593.
+22. v4-6: `tests/test_approvals.py` (12): `resolve_refund` (approve, reject, amount and method unchanged, decided / agent-approved / unknown rows refused, naive clock refused), the 8 tool names are unchanged and the tool / desk modules never import `approvals`. `tests/test_cancel_confirmation.py` (24): the model calls `cancel_order` with no question and the graph still pauses (order stays `placed`); yes cancels and writes the refund; no leaves everything; a preparing or someone else's order gets no question; `is_yes` word tables. `tests/test_approval_graph.py` (9): big refund pauses with the payload, approve / reject / decide-later, a decision made elsewhere is told once at the next message, no notice while still pending, automatic refund never pauses, a cancel with a pending refund pauses twice (customer yes, then human), the notice texts pass `check_reply`. `tests/test_approval_cli.py` (5): the dev admin prompt and reply printing. All use the fake LLM, in-memory SQLite and `MemorySaver`.
 
 ## 12. Approval and cancel confirmation (v4-6)
 

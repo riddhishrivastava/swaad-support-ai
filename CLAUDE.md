@@ -14,9 +14,10 @@ Full spec: `SPEC.md` (single source of truth). Session log: `NOTES.md`.
 - Versions v0-v7 are built in order (SPEC section 16). Each session builds one feature, named like `v1-1-ingest`.
 
 ## Current version
-**v4 — Multi-agent graph, guardrails, human approval, memory (SPEC sections 8, 10 and 11).**
-Build ONLY this version. No API, UI, MCP server or conversation evals (v5+).
-The v3 tools, rulebook and single agent exist and are reused (`swaad/rules`, `swaad/tools`, `swaad/agents/support_agent.py`).
+**v5 — PostgresSaver memory (v5-0), conversation evals, FastAPI, Streamlit UI (SPEC sections 11, 12, 13 and 15).**
+Build ONLY this version. No MCP server, Langfuse or GitHub Actions (v6). Start with v5-0 (PostgresSaver); ask me before `uv add langgraph-checkpoint-postgres`.
+The v4 graph exists and is reused (`swaad/agents/graph.py`, `receptionist.py`, `specialists.py`, `guardrails.py`, `confirm.py`, `swaad/approvals.py`), together with the v3 tools and rulebook (`swaad/rules`, `swaad/tools`). `support_agent.py` and `agent_cli` are the old single agent.
+Tag v4 is created only after the real-Gemini checks in NOTES.md ("v4 validation") pass.
 If a task seems to need a later-version feature, stop and ask me.
 
 ## Environment
@@ -48,4 +49,6 @@ If a task seems to need a later-version feature, stop and ask me.
 - v2 complete. Hybrid, rerank and a service/topic metadata filter are built behind switches (`retrieve()`); `answer_question`, `ask_cli` and `search_cli` use it, with `--service`. Eval MRR: vector 0.887, hybrid 0.833, rerank 0.804, filter 0.941 (9 questions with a service), hybrid/rerank + filter 0.892 / 0.824. Defaults: HYBRID_SEARCH, RERANK, QUERY_REWRITE off; METADATA_FILTER on. Query rewriting and the "I don't know" threshold are deferred (NOTES.md, "Deferred from v2"). Full table in NOTES.md.
 - Baseline to beat: retrieval MRR 0.941 with the service filter, 0.892 without (hit@4 100%, rank-1 15/17 and 14/17). To reproduce the unfiltered number set `METADATA_FILTER=false`.
 - v3 complete (v3-1 to v3-6). Rulebook `check_refund_eligibility` (5 limits), 8 tools (4 read, 4 write), single tool-calling agent (`create_agent`, Gemini), `agent_cli`. Help docs and SPEC section 6 now match the code (COD refunds go to the wallet; no late refund until delivered; abuse = 3 or more refunds already in 30 days). 389 tests pass. RAG eval after the doc edits (49 chunks): filtered MRR 0.941, unfiltered 0.892. Known limits in NOTES.md ("Known limits of v3").
-- Next: v4.
+- v4 built (v4-1 to v4-7; commits v4-5 0e9fb9c, v4-6 ddca4c1, v4-6b 2138a64, wrap-up v4-7). Receptionist (lite model, last 4 messages), 3 desks with own tools, code-only guardrails (retry once, then handoff), cancel confirmation by `interrupt` in the tool, refund approval node + `approve_cli`, `graph_cli`, 503 retry. Memory is `MemorySaver` (RAM). 593 tests pass. **Tag v4 pending** the real-Gemini checks (NOTES.md "v4 validation"). SPEC sections 8, 11 and 16 match the code. Known limits: NOTES.md "Known limits of v4".
+- Baseline to show before v5 work: RAG eval filtered MRR 0.941, unfiltered 0.892 (hit@4 100%). No conversation eval exists yet; v5 creates it.
+- Next: v5-0 PostgresSaver (ask before adding the package), then the rest of v5. Deferred: trim to 20 messages, customer-context summary, query rewriting.

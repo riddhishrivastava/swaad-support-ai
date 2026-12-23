@@ -21,13 +21,72 @@
 | v3-4-write-tools | `swaad/tools/refund_tools.py` (loader, `check_refund_eligibility`, `issue_refund`, `RefundResult` with messages), `order_actions.py` (`cancel_order`), `handoff.py` (`create_handoff`), `scripts/tools_cli.py` takes an optional reason (read-only check), 4 test files; 369 tests pass | bce4367 |
 | v3-5-agent | `uv add langchain` (brings langgraph), `swaad/llm.py` (`get_llm`, `MissingApiKeyError`), `llm_model_lite` setting, `swaad/agents/tool_wrapper.py` (hidden arguments, commit / rollback), `swaad/agents/support_agent.py` (`create_agent`, system prompt), `scripts/agent_cli.py`, `tests/fake_llm.py` + 3 test files; 389 tests pass | 85a6ef9 |
 | v3-6-wrap-up | Docs, SPEC section 6 and code made to agree (COD to wallet, no late refund before delivery, abuse wording "3 or more"); 9 help docs edited, 1 new COD section (49 chunks); index rebuilt, RAG eval re-run; CLAUDE.md for v4; NOTES, flow, bugs | 0609998 |
-| v4-0-orientation | Read-only: plan for v4 (sessions v4-1 to v4-8), 13 open questions answered | (no code) |
+| v4-0-orientation | Read-only: plan for v4 (sessions v4-1 to v4-7; the wrap-up was v4-8 in the first plan and PostgresSaver was v4-7, now v5-0), 13 open questions answered | (no code) |
 | v4-1-state | `swaad/agents/state.py` (`Intent`, `SupportState`, `trace_event`, node names), `swaad/agents/receptionist.py` (`recent_messages` done; `classify_message` and `route` are TODO for the user), `tests/test_state.py`, `test_receptionist.py`, `test_route.py`; 411 pass, 36 wait for the user's two bodies | c74e5a1 |
 | v4-2-records | `route()` and `classify_message()` bodies; 447 tests pass | a399c26 |
 | v4-3-specialists | `build_tools(ctx, names)`, `swaad/agents/specialists.py` (order, refund, policy desks, split prompts), `tests/test_specialists.py`; 463 tests pass. Guardrails moved to v4-4 | eca5ec8 |
 | v4-4-guardrails | `swaad/agents/guardrails.py` (`ConversationFacts`, `GuardrailResult`, `collect_facts`, `check_reply`, editable word lists), `tests/test_guardrails.py` (58 tests), "at most 80 words" in `COMMON_RULES` + test; 521 tests pass | dffe5cb |
 | v4-5-graph | `swaad/agents/graph.py` (`build_graph`, 8 nodes, retry, template handoff, `MemorySaver`), `scripts/graph_cli.py`, `tests/test_graph.py` (17 tests), 2 new `SupportState` fields; 538 tests pass | 0e9fb9c |
-| v4-6-approval | `swaad/approvals.py` (`resolve_refund`, `list_pending_approvals`), `swaad/agents/confirm.py` (`is_yes`, question), cancel `interrupt` inside the `cancel_order` tool (`build_tools(confirm_cancel=True)`, order desk only), graph nodes `check_decisions` + `human_approval`, `scripts/approve_cli.py`, `graph_cli` handles pauses + dev admin prompt, 3 new test files + 2 test edits; 588 tests pass | (not committed yet) |
+| v4-6-approval | `swaad/approvals.py` (`resolve_refund`, `list_pending_approvals`), `swaad/agents/confirm.py` (`is_yes`, question), cancel `interrupt` inside the `cancel_order` tool (`build_tools(confirm_cancel=True)`, order desk only), graph nodes `check_decisions` + `human_approval`, `scripts/approve_cli.py`, `graph_cli` handles pauses + dev admin prompt, 3 new test files + 2 test edits; 588 tests pass | ddca4c1 |
+| v4-6b-retry | `LLM_MAX_ATTEMPTS = 7` in `swaad/llm.py` (503 / 429 retried for about 70 s per model call), fake-error tests in `tests/test_llm.py` | 2138a64 |
+| v4-7-wrapup | SPEC sections 8, 11 and 16 match the code; flow.md, NOTES.md, bugs.md and CLAUDE.md updated; session numbers renamed (PostgresSaver = v5-0); 593 tests pass; tag v4 waits for the real-Gemini checks | (not committed yet) |
+
+## v4 results (summary)
+
+- **Tag v4: PENDING.** It is created on the v4-7 wrap-up commit only after the two real-Gemini checks below pass. If one fails: log it in bugs.md, fix as v4-7b, re-run the check, then tag the fixed commit. (Write the hash here when done.)
+- Built: `SupportState` + `Intent`, receptionist (lite model, last 4 chat messages, `route()`), 3 desks with their own tools, code-only guardrails with one retry then handoff, template handoff, `check_decisions` + `human_approval`, cancel confirmation by `interrupt` inside `cancel_order`, `resolve_refund` / `approve_cli`, `graph_cli`, 503 retry (about 70 s per model call). Memory is `MemorySaver` (RAM).
+- 593 tests pass (no Postgres, model or Gemini needed). Commits: v4-5 0e9fb9c, v4-6 ddca4c1, v4-6b 2138a64.
+- RAG eval unchanged (no change to retrieval in v4): filtered MRR 0.941, unfiltered 0.892. There is no conversation eval yet; v5 builds it and sets that baseline.
+- SPEC sections 8, 11 and 16 now match the code (v4-7).
+
+## Known limits of v4
+
+- Memory is RAM only: `approve_cli` cannot wake a paused graph, and the chat history is lost when the program ends. PostgresSaver = v5-0.
+- A new message sent to a thread that is still paused is untested (v5-0).
+- After a human decision the guardrail still sees the refund as pending until a tool result shows the new status; a desk reply saying "approved" in that gap can fail and be retried.
+- Only the first pending refund of one message is shown to the admin; the others go to `pending_approvals`.
+- A retry cannot undo a write that already happened (the reply is redone only).
+- If a model call fails mid-message, the finished steps stay saved and retyping the message adds it twice.
+- The 503 retry has not been seen with real Gemini; the cap is per model call.
+- The human's note is kept in the trace only (no `decision_note` column).
+- Guardrail limits: see "Known limits of the guardrails". Remaining v3 limits: no wallet balance, handoff `order_id` NULL, racing refunds.
+- Deferred: PostgresSaver (v5-0), trim to the last 20 messages, customer-context summary, query rewriting, `decision_note` column.
+
+## v4 validation (run in PowerShell, project root)
+
+```powershell
+uv run pytest -q
+# expected: 593 passed
+
+uv run python -c "from swaad.agents.state import SupportState; print(list(SupportState.__annotations__))"
+# expected: ['messages', 'customer_id', 'intent', 'active_agent', 'pending_refund', 'handoff_id', 'guardrail_retries', 'guardrail_problems', 'pending_approvals', 'trace']
+
+uv run python -c "from swaad.agents.specialists import ORDER_TOOLS, REFUND_TOOLS, POLICY_TOOLS; print(ORDER_TOOLS, REFUND_TOOLS, POLICY_TOOLS)"
+# expected: 4 order tools, 5 refund tools (list_my_orders, get_order, check_refund_eligibility, issue_refund, create_handoff), ('search_help_docs',)
+
+uv run python -m scripts.approve_cli list
+# expected: "Nothing is waiting for approval." (or the refunds waiting)
+```
+
+Real-Gemini checks (last item before tag v4; need GOOGLE_API_KEY and PostgreSQL):
+
+```powershell
+uv run python -m scripts.seed_db
+uv run python -m scripts.graph_cli C0094
+# You: cancel O100433        -> Agent: Cancel order O100433? Reply yes or no.
+# You: yes                   -> order cancelled, Rs 240.00 to the original payment method
+# (repeat with a fresh seed and answer "no" -> "not cancelled", order stays placed)
+
+$env:MAX_AUTO_REFUND_PAISE = "5000"     # this window only, .env untouched
+uv run python -m scripts.graph_cli C0007
+# You: my order O100231 was late, I want a refund
+#   -> reply says it needs a review and nothing has been paid yet
+#   -> [dev admin] line; type a (approve), Enter for the note
+#   -> one fixed sentence: refund of Rs 110.00 approved, to the wallet
+Remove-Item Env:MAX_AUTO_REFUND_PAISE
+```
+
+Results of the real-Gemini checks: NOT RUN YET (fill in here).
 
 ## v3 results (summary)
 
@@ -46,7 +105,7 @@
 
 ## Decisions in v4 (plan, v4-0 and v4-1)
 
-- Sessions: v4-1 state + stubs, v4-2 YOU write `classify_message` and `route`, v4-3 specialists (may merge with v4-4 guardrails), v4-5 graph + MemorySaver, v4-6 approval + cancel confirmation, v4-7 PostgresSaver (OPTIONAL, only after the user says go; `uv add langgraph-checkpoint-postgres` not run yet), v4-8 wrap-up. Core = v4-1 to v4-6.
+- Sessions: v4-1 state + stubs, v4-2 YOU write `classify_message` and `route`, v4-3 specialists (may merge with v4-4 guardrails), v4-5 graph + MemorySaver, v4-6 approval + cancel confirmation, v5-0 PostgresSaver (moved to the start of v5; `uv add langgraph-checkpoint-postgres` not run yet, ask again first), v4-7 wrap-up. Core = v4-1 to v4-6.
 - Receptionist: `get_llm("lite")` + structured output, sees the last 4 messages + `active_agent`. `Intent.order_id` is a hint, never an identity.
 - Cancel confirmation = `interrupt` in the order agent, enforced in code (closes the v3 limit). Refunds keep the v3 flow: `issue_refund` writes `pending_approval`, the human step resolves it with `decided_by="human"`.
 - Guardrails: code only. Handoff summary: template only. One graph per conversation. `scripts/approve_cli.py` before the API (v5). `support_agent.py` and `agent_cli` stay unchanged.
@@ -67,7 +126,7 @@
 - The human's note is kept in the trace only (the refunds table has no note column). Idea for v5: a `decision_note` column.
 - `check_decisions` is the new first node: for each id in `pending_approvals` it reads the row fresh; if a human decided it (even in another program, via `approve_cli`) the customer gets one fixed sentence, once, before the new message is handled. Approved = the tool's own wording (`refund_message`); rejected = `REJECTED_NOTICE_TEMPLATE`. Fixed texts skip the guardrail.
 - If a reply fails the guardrail twice and goes to `handoff`, a pending refund of that message is still added to `pending_approvals` (no interrupt there; the admin finds it with `approve_cli list`).
-- New `SupportState` field `pending_approvals: list[int]` (SPEC section 8 to be updated in v4-8). `pending_refund` stays unused.
+- New `SupportState` field `pending_approvals: list[int]` (SPEC section 8 updated in v4-7). `pending_refund` stays unused.
 - `approve_cli` (`list`, `approve <id> [note]`, `reject <id> [note]`) updates the row only. MemorySaver lives in the chat program's memory, so another program cannot resume the graph. `graph_cli` has a DEV-ONLY admin line (a / r / Enter = later) that resumes the real graph in the same program.
 - A rejected refund after a cancel leaves the order cancelled.
 
@@ -75,17 +134,17 @@
 
 ### Known limits of v4-6
 
-- A new customer message sent while the thread is still paused (for example after an API error during a resume) has not been tested: what LangGraph does with fresh input on a paused thread is a v4-7 item. `graph_cli` always resolves a pause in the same turn.
+- A new customer message sent while the thread is still paused (for example after an API error during a resume) has not been tested: what LangGraph does with fresh input on a paused thread is a v5-0 item. `graph_cli` always resolves a pause in the same turn.
 - The notice for an approval is not a tool result, so `collect_facts` still sees the refund as pending until a tool result (for example `get_order`) shows the new status. A desk reply that says "approved" in that gap can fail the guardrail and be retried.
 - Only the first pending refund of one message is shown to the admin; extra ids go to `pending_approvals` ("decide later").
-- Memory is still RAM only. v4-7 (PostgresSaver, OPTIONAL, needs your OK before `uv add langgraph-checkpoint-postgres`) would let `approve_cli` and the v5 API resume a paused graph from another program; it also needs a way to find the thread of a refund (the refunds table has no `thread_id`).
+- Memory is still RAM only. v5-0 (PostgresSaver; needs your OK before `uv add langgraph-checkpoint-postgres`) would let `approve_cli` and the v5 API resume a paused graph from another program; it also needs a way to find the thread of a refund (the refunds table has no `thread_id`).
 - Real Gemini was not run in this session (tests use fakes); the manual check is in the validation list.
 
 ## Decisions in v4-5
 
 - Authorship: `graph.py` was written by Claude Code at the plan's request (no "TODO for me" function in this session).
 - `build_graph(llm, session, customer_id, thread_id, checkpointer, lite_llm=None, now_fn=None)`. `lite_llm` is the receptionist's model (None = `llm`); `now_fn` is the clock for tests. One graph per conversation.
-- `SupportState` got two fields: `guardrail_retries: int` and `guardrail_problems: list[str]`. The receptionist resets both at the start of each message. (SPEC section 8 to be updated in v4-8.) The second field was not in the plan: the retry hint and the handoff summary both need the problems, and the draft is removed.
+- `SupportState` got two fields: `guardrail_retries: int` and `guardrail_problems: list[str]`. The receptionist resets both at the start of each message. (SPEC section 8 updated in v4-7.) The second field was not in the plan: the retry hint and the handoff summary both need the problems, and the draft is removed.
 - Retry: a failed draft is removed with `RemoveMessage`. The first failure runs the SAME desk again; the problems go to it as a hint in that one call only. The hint is never saved (a saved human message would make ids in it count as facts). The second failure goes to `handoff`. Tool results of the first try stay in the thread (the rulebook's duplicate rule blocks a second `issue_refund`).
 - An empty reply (no text) counts as a failure with the problem code `empty_reply`.
 - `handoff` uses a template summary and `create_handoff` through `ctx.run` (commit / rollback); it cannot fail: if saving fails the customer still gets the fixed text. It sets `active_agent` to None and `handoff_id`.
@@ -100,7 +159,7 @@
 
 - If a model call fails in the middle of a message (rate limit), the steps that already finished stay saved: the customer's message and the receptionist's intent are in the thread, and typing the message again adds it a second time.
 - A retry can not undo a write that already happened (for example a refund issued before the reply was rejected); the reply is redone only.
-- Memory is RAM only (`MemorySaver`): gone when the CLI or the process ends. `PostgresSaver` is v4-7 (optional).
+- Memory is RAM only (`MemorySaver`): gone when the CLI or the process ends. `PostgresSaver` is v5-0.
 - Cancel confirmation was a prompt rule here (closed in v4-6).
 
 ### Deferred (from v4-5)
@@ -133,7 +192,7 @@
 
 - Split: v4-3 = specialists only. Guardrails (`guardrails.py`, `check_reply`) are v4-4; the promise wording is decided together with the user in that session.
 - Tool lists: order = `list_my_orders`, `get_order`, `track_rider`, `cancel_order`; refund = `list_my_orders`, `get_order`, `check_refund_eligibility`, `issue_refund`, `create_handoff` (list_my_orders added so a customer who types no order id can be helped); policy = `search_help_docs` only.
-- SPEC section 8 differs (refund desk there has `search_help_docs`, no `list_my_orders` / `create_handoff`). It will be updated in the v4-8 wrap-up.
+- SPEC section 8 differs (refund desk there has `search_help_docs`, no `list_my_orders` / `create_handoff`). Updated in the v4-7 wrap-up.
 - `build_tools(ctx, names=None)`: `None` = all 8 (so `support_agent.py`, `agent_cli` and v3 tests are unchanged); an unknown name raises `ValueError`.
 - The v3 `SYSTEM_PROMPT` is untouched. Its 10 rules: 1, 2, 8, 9, 10 are one shared `COMMON_RULES` block; 4 (confirm cancel) is order only; 3, 5, 6 refund only; 7 policy only. A test checks every rule keyword is still in some prompt.
 - Order desk has no `create_handoff` (kept on purpose). If a cancel is refused it says so; "talk to a person" is routed by the receptionist on the next message.
