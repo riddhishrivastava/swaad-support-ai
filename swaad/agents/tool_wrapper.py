@@ -13,22 +13,25 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from langchain_core.tools import BaseTool, StructuredTool
+from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from swaad.agents.confirm import CANCEL_QUESTION
 from swaad.rules.refunds import RefundDecision
 from swaad.tools.common import ToolError
 from swaad.tools.handoff import create_handoff
 from swaad.tools.help_docs import search_help_docs
 from swaad.tools.order_actions import cancel_order
 from swaad.tools.orders import get_order, list_my_orders, track_rider
-from swaad.tools.refund_tools import check_refund_eligibility, issue_refund
+from swaad.tools.refund_tools import check_refund_eligibility, evaluate_refund, issue_refund
 
 log = logging.getLogger(__name__)
 
 # The one line the LLM sees whenever a human must decide (never the rulebook's own text).
 NEEDS_REVIEW_TEXT = "This needs a team member's review."
 GENERIC_FAILURE = "Sorry, I could not complete that right now. Please try again."
+NOT_CONFIRMED_TEXT = "The customer did not confirm, so the order was not cancelled."
 
 
 # ---- What the LLM may fill in. Nothing else is ever shown to it. -------------------------
@@ -95,6 +98,16 @@ class ToolContext:
         with self._lock:
             return self._run_locked(call, writes)
 
+    def peek(self, call: Callable[[], Any]) -> Any:
+        """Run a read-only lookup under the lock. A failure becomes a ToolError (no commit, no write)."""
+        with self._lock:
+            try:
+                return call()
+            except Exception as exc:
+                self.session.rollback()
+                log.error("tool failed: %s", type(exc).__name__)
+                return ToolError(error=GENERIC_FAILURE)
+
     def _run_locked(self, call: Callable[[], BaseModel | ToolError], writes: bool) -> str:
         try:
             result = call()
@@ -125,8 +138,14 @@ def hide_review_reason(result: RefundDecision | ToolError) -> RefundDecision | T
     return result
 
 
-def build_tools(ctx: ToolContext, names: Iterable[str] | None = None) -> list[BaseTool]:
+def build_tools(
+    ctx: ToolContext, names: Iterable[str] | None = None, confirm_cancel: bool = False
+) -> list[BaseTool]:
     """The agent tools. The inner functions take only the LLM-visible arguments.
+
+    `confirm_cancel=True` (order desk in the graph): `cancel_order` first PAUSES the graph with
+    `interrupt()` and only runs after the customer's yes. It needs a checkpointer, so the v3
+    single agent keeps the default False.
 
     `names=None` gives all 8 tools. A specialist passes the names it may use (in that order);
     an unknown name raises ValueError so a typo is caught when the agent is built.
@@ -144,6 +163,21 @@ def build_tools(ctx: ToolContext, names: Iterable[str] | None = None) -> list[Ba
         )
 
     def _cancel_order(order_id: str) -> str:
+        if confirm_cancel:
+            # Read-only look first: an order that cannot be cancelled gets its error, no question.
+            checked = ctx.peek(
+                lambda: evaluate_refund(ctx.session, ctx.customer_id, order_id, "cancellation", None, ctx.now_fn())
+            )
+            if not isinstance(checked, ToolError) and checked[2].eligible:
+                answer = interrupt(  # the graph stops here until the customer answers
+                    {
+                        "kind": "cancel_confirmation",
+                        "order_id": checked[0].id,
+                        "question": CANCEL_QUESTION.format(order_id=checked[0].id),
+                    }
+                )
+                if not (isinstance(answer, dict) and answer.get("confirmed") is True):
+                    return ToolError(error=NOT_CONFIRMED_TEXT).model_dump_json()
         return ctx.run(
             lambda: cancel_order(ctx.session, ctx.customer_id, order_id, now=ctx.now_fn()), writes=True
         )

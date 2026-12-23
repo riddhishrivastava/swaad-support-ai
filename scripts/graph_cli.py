@@ -3,21 +3,56 @@
 Run with: uv run python -m scripts.graph_cli C0007
 Type "quit" to leave. Refunds, cancellations and handoffs really are written.
 Memory is in RAM only (MemorySaver): it is gone when you quit.
+
+Two kinds of pause (v4-6):
+- Cancel: the graph asks "Cancel order O...? Reply yes or no." and your next line is the answer.
+- Big refund: the customer's reply is shown, then a DEV-ONLY admin line lets you approve / reject
+  right here (a / r), or press Enter to decide later with `scripts.approve_cli` in another terminal.
 """
 
 import sys
 import uuid
 
+from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import Command
 from sqlalchemy.exc import SQLAlchemyError
 
+from swaad.agents.confirm import is_yes
 from swaad.agents.graph import build_graph
 from swaad.agents.support_agent import reply_text
 from swaad.db.models import Customer
 from swaad.db.session import get_session
 from swaad.llm import MissingApiKeyError, get_llm
+from swaad.tools.refund_tools import format_rupees
 
 USAGE = "Usage: uv run python -m scripts.graph_cli <customer_id>   (for example C0007)"
+
+
+def show_new_replies(messages: list, shown_ids: set[str]) -> None:
+    """Print every reply the customer has not seen yet (the main reply and any notice)."""
+    for message in messages:
+        if isinstance(message, AIMessage) and not message.tool_calls and message.id not in shown_ids:
+            shown_ids.add(message.id or "")
+            text = reply_text([message]).strip()
+            if text:
+                print(f"Agent: {text}\n")
+
+
+def ask_admin(payload: dict) -> dict:
+    """DEV ONLY: play the human who decides. Enter = decide later (use approve_cli)."""
+    print(
+        f"  [dev admin] refund {payload['refund_id']} ({format_rupees(payload['amount_paise'])} to "
+        f"{payload['method']}, order {payload['order_id']}, {payload['reason']}) waits for a human."
+    )
+    try:
+        choice = input("  [dev admin] [a]pprove / [r]eject / Enter = decide later: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        choice = ""
+    if choice not in ("a", "r"):
+        return {"approved": None, "note": ""}
+    note = input("  [dev admin] note (optional): ").strip()
+    return {"approved": choice == "a", "note": note}
 
 
 def main() -> None:
@@ -40,6 +75,7 @@ def main() -> None:
             config = {"configurable": {"thread_id": thread_id}}
             print(f"Chatting as {customer_id} (thread {thread_id}). Type 'quit' to leave.\n")
 
+            shown_ids: set[str] = set()  # replies already printed
             shown_events = 0  # the trace grows for the whole chat; print only the new part
             while True:
                 try:
@@ -51,17 +87,31 @@ def main() -> None:
                     break
                 if not text:
                     continue
-                try:
-                    result = graph.invoke({"messages": [("user", text)]}, config=config)
-                except Exception as exc:  # API errors, rate limits, step limit
-                    session.rollback()  # never leave a half-written change behind
-                    # Class name only: the message could contain request details.
-                    print(f"Agent: Sorry, that failed ({type(exc).__name__}). Please try again.\n")
+                graph_input: object = {"messages": [("user", text)]}
+                while True:  # more than once when the graph pauses and we resume it
+                    try:
+                        result = graph.invoke(graph_input, config=config)
+                    except Exception as exc:  # API errors, rate limits, step limit
+                        session.rollback()  # never leave a half-written change behind
+                        # Class name only: the message could contain request details.
+                        print(f"Agent: Sorry, that failed ({type(exc).__name__}). Please try again.\n")
+                        result = None
+                        break
+                    show_new_replies(result["messages"], shown_ids)
+                    if not result.get("__interrupt__"):
+                        break
+                    payload = result["__interrupt__"][0].value
+                    if payload["kind"] == "cancel_confirmation":
+                        print(f"Agent: {payload['question']}\n")
+                        answer = input("You: ").strip()
+                        graph_input = Command(resume={"confirmed": is_yes(answer)})  # code reads the yes
+                    else:  # refund_approval
+                        graph_input = Command(resume=ask_admin(payload))
+                if result is None:
                     continue
                 for event in result["trace"][shown_events:]:
                     print(f"  [{event['agent']}] {event['event']}: {event['detail']}")
                 shown_events = len(result["trace"])
-                print(f"Agent: {reply_text(result['messages'])}\n")
     except SQLAlchemyError as exc:
         raise SystemExit(f"Database error ({type(exc).__name__}). Is PostgreSQL running?")
 

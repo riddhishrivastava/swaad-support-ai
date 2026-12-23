@@ -59,6 +59,7 @@ def test_state_has_the_spec_keys() -> None:
         "messages", "customer_id", "intent", "active_agent",
         "pending_refund", "handoff_id", "trace",
         "guardrail_retries", "guardrail_problems",  # added in v4-5 for the retry
+        "pending_approvals",  # added in v4-6
     }
 
 

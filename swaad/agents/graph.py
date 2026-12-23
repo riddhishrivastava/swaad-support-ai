@@ -5,16 +5,22 @@ Written by Claude Code at the plan's request (v4-5).
 Nodes: receptionist, order_agent, refund_agent, policy_agent, guardrail_check, handoff,
 respond_directly, refuse. `route()` (receptionist.py) is the conditional edge after the receptionist.
 Memory: the checkpointer you pass in (MemorySaver for now) keeps the messages of one thread_id.
-No approval step and no cancel confirmation in code yet (v4-6).
+v4-6 adds: `check_decisions` (first node: tells the customer about refunds a human decided since
+the last message) and `human_approval` (pauses with `interrupt` when this message left a refund
+`pending_approval`). The cancel confirmation lives in the cancel_order tool (tool_wrapper.py).
 """
+
+import json
 
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, RemoveMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, RemoveMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from swaad.agents.guardrails import GuardrailResult, check_reply, collect_facts
@@ -33,7 +39,10 @@ from swaad.agents.state import (
 )
 from swaad.agents.support_agent import RECURSION_LIMIT, reply_text
 from swaad.agents.tool_wrapper import ToolContext
+from swaad.approvals import ApprovalResult, resolve_refund
+from swaad.db.models import Refund
 from swaad.tools.handoff import MAX_REASON_CHARS, MAX_SUMMARY_CHARS, HandoffResult, create_handoff
+from swaad.tools.refund_tools import format_rupees, refund_message
 
 # ---- Customer-facing fixed texts. Edit the wording here. ----------------------------------
 # Keep each one short (the guardrail limit is 80 words) and free of money, order ids and
@@ -57,6 +66,13 @@ HANDOFF_CUSTOMER_TEXT = (
     "and reply to you soon."
 )
 
+# Told to the customer when a human rejected a pending refund. (An approval uses the tool's own
+# wording, `refund_message`.) No promise words, no limits named.
+REJECTED_NOTICE_TEMPLATE = (
+    "A team member reviewed your refund of {money} and it was not approved. "
+    "If you would like to talk to a person, just ask."
+)
+
 # Given to a desk for ONE retry call only. It is never saved in the state, because the
 # guardrails read order ids from saved customer messages.
 RETRY_HINT_TEMPLATE = (
@@ -68,6 +84,8 @@ RETRY_HINT_TEMPLATE = (
 # Node names that only the graph uses (the others are in state.py).
 RECEPTIONIST = "receptionist"
 GUARDRAIL_CHECK = "guardrail_check"
+CHECK_DECISIONS = "check_decisions"
+HUMAN_APPROVAL = "human_approval"
 DESK_NODES: tuple[str, ...] = (ORDER_AGENT, REFUND_AGENT, POLICY_AGENT)
 
 # How much of the customer's own words go into a handoff summary.
@@ -96,6 +114,40 @@ def last_customer_text(messages: list[AnyMessage]) -> str:
         if isinstance(message, HumanMessage):
             return reply_text([message])
     return ""
+
+
+def pending_refund_ids(messages: list[AnyMessage]) -> list[int]:
+    """Refund ids that THIS customer message left as `pending_approval` (read from tool results).
+
+    Looks only at tool messages after the customer's latest message. Both `issue_refund`
+    (top level) and `cancel_order` (inside "refund") are understood.
+    """
+    ids: list[int] = []
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            break
+        if not isinstance(message, ToolMessage) or not isinstance(message.content, str):
+            continue
+        try:
+            data = json.loads(message.content)
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        for part in (data, data.get("refund")):
+            if isinstance(part, dict) and part.get("status") == "pending_approval":
+                refund_id = part.get("refund_id")
+                if isinstance(refund_id, int) and refund_id not in ids:
+                    ids.append(refund_id)
+    ids.reverse()  # oldest first
+    return ids
+
+
+def decision_notice(status: str, amount_paise: int, method: str) -> str:
+    """The fixed sentence for a human decision. Approved = the tool's own wording."""
+    if status == "approved":
+        return refund_message("approved", amount_paise, method)
+    return REJECTED_NOTICE_TEMPLATE.format(money=format_rupees(amount_paise))
 
 
 def tool_trace(new_messages: list[AnyMessage], agent: str) -> list[dict[str, Any]]:
@@ -157,6 +209,68 @@ def build_graph(
         POLICY_AGENT: build_policy_agent(llm, ctx),
     }
 
+    def own_refund(refund_id: int) -> Refund | None:
+        """This customer's refund row, read fresh (a human may have changed it in another program)."""
+        return session.scalar(
+            select(Refund)
+            .where(Refund.id == refund_id, Refund.customer_id == customer_id)
+            .execution_options(populate_existing=True)
+        )
+
+    def check_decisions_node(state: SupportState) -> dict[str, Any]:
+        """Start of every message: tell the customer about refunds a human decided meanwhile."""
+        waiting = state.get("pending_approvals") or []
+        notices: list[AnyMessage] = []
+        still_waiting: list[int] = []
+        events: list[dict[str, Any]] = []
+        for refund_id in waiting:
+            row = own_refund(refund_id)
+            if row is None or row.status == "pending_approval":
+                still_waiting.append(refund_id)
+                continue
+            notices.append(AIMessage(content=decision_notice(row.status, row.amount_paise, row.method)))
+            events.append(trace_event(CHECK_DECISIONS, "decision", f"refund {refund_id} was {row.status} by {row.decided_by}"))
+        if not notices:
+            return {}
+        return {"messages": notices, "pending_approvals": still_waiting, "trace": events}
+
+    def human_approval_node(state: SupportState) -> dict[str, Any]:
+        """Pause for a human. The customer's own reply (it says 'needs a review') is already saved."""
+        ids = pending_refund_ids(state["messages"])
+        waiting = list(state.get("pending_approvals") or [])
+        row = own_refund(ids[0]) if ids else None
+        if row is None or row.status != "pending_approval":
+            return {}  # nothing (or nothing any more) to decide
+        payload = {  # plain facts for the human; no model text
+            "kind": "refund_approval",
+            "refund_id": row.id,
+            "customer_id": customer_id,
+            "order_id": row.order_id,
+            "amount_paise": row.amount_paise,
+            "reason": row.reason,
+            "method": row.method,
+        }
+        answer = interrupt(payload)  # the graph stops here; Command(resume=...) wakes it up
+        approved = answer.get("approved") if isinstance(answer, dict) else None
+        note = str(answer.get("note", "")) if isinstance(answer, dict) else ""
+        others = [i for i in ids[1:] if i not in waiting]
+        if not isinstance(approved, bool):  # "decide later": the row stays pending
+            return {
+                "pending_approvals": waiting + [i for i in ids if i not in waiting],
+                "trace": [trace_event(HUMAN_APPROVAL, "decision", f"refund {row.id} left pending")],
+            }
+        raw = ctx.run(lambda: resolve_refund(session, row.id, approved, note, now=ctx.now_fn()), writes=True)
+        try:
+            result = ApprovalResult.model_validate_json(raw)
+        except ValueError:  # a ToolError: already decided somewhere else
+            return {"trace": [trace_event(HUMAN_APPROVAL, "decision", f"refund {row.id} could not be resolved")]}
+        detail = f"refund {result.refund_id} {result.status} by human" + (f" (note: {result.note})" if result.note else "")
+        return {
+            "messages": [AIMessage(content=decision_notice(result.status, result.amount_paise, result.method))],
+            "pending_approvals": waiting + others,
+            "trace": [trace_event(HUMAN_APPROVAL, "decision", detail)],
+        }
+
     def receptionist_node(state: SupportState) -> dict[str, Any]:
         intent = classify_message(receptionist_llm, chat_only(state["messages"]), state.get("active_agent"))
         return {
@@ -215,7 +329,8 @@ def build_graph(
 
     def after_guardrail(state: SupportState) -> str:
         if not state.get("guardrail_problems"):
-            return END
+            # a refund waiting for a human (this message) pauses the graph; otherwise we are done
+            return HUMAN_APPROVAL if pending_refund_ids(state["messages"]) else END
         if state.get("guardrail_retries", 0) <= 1:  # first failure: same desk, once more
             return state.get("active_agent") or HANDOFF
         return HANDOFF  # second failure: a human
@@ -236,6 +351,7 @@ def build_graph(
         return {
             "messages": [AIMessage(content=HANDOFF_CUSTOMER_TEXT)],
             "handoff_id": handoff_id,
+            "pending_approvals": list(dict.fromkeys((state.get("pending_approvals") or []) + pending_refund_ids(state["messages"]))),
             "active_agent": None,
             "guardrail_problems": [],
             "trace": [trace_event(HANDOFF, "decision", detail)],
@@ -254,6 +370,8 @@ def build_graph(
         }
 
     builder = StateGraph(SupportState)
+    builder.add_node(CHECK_DECISIONS, check_decisions_node)
+    builder.add_node(HUMAN_APPROVAL, human_approval_node)
     builder.add_node(RECEPTIONIST, receptionist_node)
     for name in DESK_NODES:
         builder.add_node(name, make_desk_node(name))
@@ -262,11 +380,13 @@ def build_graph(
     builder.add_node(RESPOND_DIRECTLY, respond_directly_node)
     builder.add_node(REFUSE, refuse_node)
 
-    builder.add_edge(START, RECEPTIONIST)
+    builder.add_edge(START, CHECK_DECISIONS)
+    builder.add_edge(CHECK_DECISIONS, RECEPTIONIST)
+    builder.add_edge(HUMAN_APPROVAL, END)
     builder.add_conditional_edges(RECEPTIONIST, lambda state: route(state["intent"]), list(NODE_NAMES))
     for name in DESK_NODES:
         builder.add_edge(name, GUARDRAIL_CHECK)
-    builder.add_conditional_edges(GUARDRAIL_CHECK, after_guardrail, [*DESK_NODES, HANDOFF, END])
+    builder.add_conditional_edges(GUARDRAIL_CHECK, after_guardrail, [*DESK_NODES, HANDOFF, HUMAN_APPROVAL, END])
     for name in (HANDOFF, RESPOND_DIRECTLY, REFUSE):
         builder.add_edge(name, END)  # fixed texts: nothing to check
     return builder.compile(checkpointer=checkpointer)

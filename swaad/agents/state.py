@@ -53,6 +53,7 @@ class SupportState(TypedDict):
     handoff_id: str | None
     guardrail_retries: int  # v4-5: how many times the reply failed the check this message (0, 1 or 2)
     guardrail_problems: list[str]  # v4-5: problems of the last failed reply ([] = nothing to fix)
+    pending_approvals: list[int]  # v4-6: refund ids waiting for a human (checked at the start of each message)
     trace: Annotated[list[dict[str, Any]], operator.add]  # operator.add = new events are appended
 
 

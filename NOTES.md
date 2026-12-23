@@ -26,7 +26,8 @@
 | v4-2-records | `route()` and `classify_message()` bodies; 447 tests pass | a399c26 |
 | v4-3-specialists | `build_tools(ctx, names)`, `swaad/agents/specialists.py` (order, refund, policy desks, split prompts), `tests/test_specialists.py`; 463 tests pass. Guardrails moved to v4-4 | eca5ec8 |
 | v4-4-guardrails | `swaad/agents/guardrails.py` (`ConversationFacts`, `GuardrailResult`, `collect_facts`, `check_reply`, editable word lists), `tests/test_guardrails.py` (58 tests), "at most 80 words" in `COMMON_RULES` + test; 521 tests pass | dffe5cb |
-| v4-5-graph | `swaad/agents/graph.py` (`build_graph`, 8 nodes, retry, template handoff, `MemorySaver`), `scripts/graph_cli.py`, `tests/test_graph.py` (17 tests), 2 new `SupportState` fields; 538 tests pass | (not committed yet) |
+| v4-5-graph | `swaad/agents/graph.py` (`build_graph`, 8 nodes, retry, template handoff, `MemorySaver`), `scripts/graph_cli.py`, `tests/test_graph.py` (17 tests), 2 new `SupportState` fields; 538 tests pass | 0e9fb9c |
+| v4-6-approval | `swaad/approvals.py` (`resolve_refund`, `list_pending_approvals`), `swaad/agents/confirm.py` (`is_yes`, question), cancel `interrupt` inside the `cancel_order` tool (`build_tools(confirm_cancel=True)`, order desk only), graph nodes `check_decisions` + `human_approval`, `scripts/approve_cli.py`, `graph_cli` handles pauses + dev admin prompt, 3 new test files + 2 test edits; 588 tests pass | (not committed yet) |
 
 ## v3 results (summary)
 
@@ -37,7 +38,7 @@
 
 ## Known limits of v3
 
-- Confirmation before `cancel_order` is prompt-only; the model could call it without asking (code guard planned for v4).
+- ~~Confirmation before `cancel_order` is prompt-only~~ CLOSED in v4-6 (interrupt in the tool, enforced in code).
 - There is no wallet balance: a wallet refund is only a `refunds` row.
 - `create_handoff` leaves `order_id` NULL (the order id goes in the summary text).
 - Two sessions racing on the same refund are not handled (local single-user project).
@@ -54,6 +55,29 @@
 - v4-2 authorship: The Intent class (v4-1) was written by Claude Code. The route() body and the classify_message body, including the receptionist prompt, were provided by the mentor chat at the user's request and typed in by the user; the user decides the category definitions and the meaning of abusive.
 - v4-2: abusive sentiment wins over category inside `route()`.
 - v4-2: the receptionist only sees the last 4 messages plus `active_agent`.
+
+## Decisions in v4-6
+
+- Authorship: all v4-6 code was written by Claude Code at the plan's request (no "TODO for me" function). `YES_WORDS` in `swaad/agents/confirm.py` is yours to edit.
+- Spike first: `interrupt()` inside a tool, inside an agent run from a graph node, pauses and resumes once; the tool body re-runs once up to the interrupt, the model script is not replayed. The spike test was deleted.
+- Cancel confirmation (closes the v3 limit): `cancel_order` in `tool_wrapper.py` first does a read-only `evaluate_refund`; an order that cannot be cancelled gets its normal error and NO question. Otherwise `interrupt({kind: "cancel_confirmation", order_id, question})`. Only `{"confirmed": True}` runs the cancel; anything else returns "The customer did not confirm, so the order was not cancelled." Switched on by `build_tools(..., confirm_cancel=True)`, set only by `build_order_agent`. The v3 `support_agent` / `agent_cli` keep it off (no checkpointer there). The question has no amount. The prompt no longer asks the customer to confirm.
+- The yes is read by code (`is_yes`): the whole message must be in `YES_WORDS` (yes, y, yeah, yep, ok, okay, sure, confirm, "yes please", haan); everything else = no. The model never sees the words or produces the answer.
+- Refund approval: node `human_approval` runs after `guardrail_check` passes and only if this message's tool results hold a `pending_approval` refund (`pending_refund_ids`, from `issue_refund` and from `cancel_order`'s refund). It calls `interrupt({kind: "refund_approval", refund_id, customer_id, order_id, amount_paise, reason, method})`. Resume value `{"approved": True | False | None, "note": str}`; `None` = decide later (row stays pending, id goes to `pending_approvals`).
+- `resolve_refund` only changes rows with status `pending_approval` (a decided or agent-approved row = error, unchanged), sets `approved` / `rejected` + `decided_by="human"`, never touches amount or method. It is not a tool, and `tool_wrapper.py`, `specialists.py` and `support_agent.py` never import it (tests check this).
+- The human's note is kept in the trace only (the refunds table has no note column). Idea for v5: a `decision_note` column.
+- `check_decisions` is the new first node: for each id in `pending_approvals` it reads the row fresh; if a human decided it (even in another program, via `approve_cli`) the customer gets one fixed sentence, once, before the new message is handled. Approved = the tool's own wording (`refund_message`); rejected = `REJECTED_NOTICE_TEMPLATE`. Fixed texts skip the guardrail.
+- If a reply fails the guardrail twice and goes to `handoff`, a pending refund of that message is still added to `pending_approvals` (no interrupt there; the admin finds it with `approve_cli list`).
+- New `SupportState` field `pending_approvals: list[int]` (SPEC section 8 to be updated in v4-8). `pending_refund` stays unused.
+- `approve_cli` (`list`, `approve <id> [note]`, `reject <id> [note]`) updates the row only. MemorySaver lives in the chat program's memory, so another program cannot resume the graph. `graph_cli` has a DEV-ONLY admin line (a / r / Enter = later) that resumes the real graph in the same program.
+- A rejected refund after a cancel leaves the order cancelled.
+
+### Known limits of v4-6
+
+- A new customer message sent while the thread is still paused (for example after an API error during a resume) has not been tested: what LangGraph does with fresh input on a paused thread is a v4-7 item. `graph_cli` always resolves a pause in the same turn.
+- The notice for an approval is not a tool result, so `collect_facts` still sees the refund as pending until a tool result (for example `get_order`) shows the new status. A desk reply that says "approved" in that gap can fail the guardrail and be retried.
+- Only the first pending refund of one message is shown to the admin; extra ids go to `pending_approvals` ("decide later").
+- Memory is still RAM only. v4-7 (PostgresSaver, OPTIONAL, needs your OK before `uv add langgraph-checkpoint-postgres`) would let `approve_cli` and the v5 API resume a paused graph from another program; it also needs a way to find the thread of a refund (the refunds table has no `thread_id`).
+- Real Gemini was not run in this session (tests use fakes); the manual check is in the validation list.
 
 ## Decisions in v4-5
 
@@ -75,7 +99,7 @@
 - If a model call fails in the middle of a message (rate limit), the steps that already finished stay saved: the customer's message and the receptionist's intent are in the thread, and typing the message again adds it a second time.
 - A retry can not undo a write that already happened (for example a refund issued before the reply was rejected); the reply is redone only.
 - Memory is RAM only (`MemorySaver`): gone when the CLI or the process ends. `PostgresSaver` is v4-7 (optional).
-- Cancel confirmation is still a prompt rule (v4-6).
+- Cancel confirmation was a prompt rule here (closed in v4-6).
 
 ### Deferred (from v4-5)
 

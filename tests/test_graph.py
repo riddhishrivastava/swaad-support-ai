@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import Command
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -230,18 +231,22 @@ def test_the_fixed_texts_pass_the_guardrail_themselves() -> None:
 
 # ---- memory and the session --------------------------------------------------------------
 
-def test_yes_continues_with_the_same_desk_and_the_chat_is_remembered(db_session: Session) -> None:
+def test_the_same_desk_continues_and_the_chat_is_remembered(db_session: Session) -> None:
     graph, lite, _llm = make(
-        db_session, [intent("cancel", order_id="O100233"), intent("cancel")],
+        db_session, [intent("order_status", order_id="O100233"), intent("cancel")],
         [
-            AIMessage(content="Shall I cancel order O100233?"),
-            tool_call("cancel_order", order_id="O100233"),
+            tool_call("get_order", order_id="O100233"),
+            AIMessage(content="Order O100233 was just placed."),
+            tool_call("cancel_order", order_id="O100233"),  # since v4-6 this PAUSES until the customer says yes
             AIMessage(content="Your order O100233 has been cancelled. Your refund of Rs 250.00 "
                               "has been approved and will go to your original payment method."),
         ],
     )
-    say(graph, "Cancel O100233")
-    result = say(graph, "yes")
+    say(graph, "What is O100233?")
+    paused = say(graph, "cancel it")
+    assert "__interrupt__" in paused
+    assert db_session.get(Order, "O100233").status == "placed"  # nothing written before the yes
+    result = graph.invoke(Command(resume={"confirmed": True}), config=CONFIG)
 
     assert result["active_agent"] == "order_agent"
     assert len(result["messages"]) > 4  # both turns are in the thread
