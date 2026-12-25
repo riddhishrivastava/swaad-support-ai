@@ -10,7 +10,7 @@ Rules (all tested in tests/test_api.py):
 - One run per thread at a time: a lock per thread_id; a busy thread answers 409 at once.
   The lock lives in this process, so run ONE uvicorn process (the local setup).
 - Errors say the class name only, never the message (it could hold keys or addresses).
-- The admin routes (/approvals, /handoffs) have no login: this is a local demo.
+- The admin routes (/approvals, /handoffs) and /customers (the demo login list) have no login: this is a local demo.
 """
 
 import threading
@@ -36,6 +36,7 @@ from swaad.api.schemas import (
     ChatRequest,
     ChatResponse,
     CustomerId,
+    CustomerItem,
     HandoffItem,
     ThreadMessage,
     ThreadResponse,
@@ -136,6 +137,14 @@ def trace_models(events: list[dict[str, Any]]) -> list[TraceEvent]:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/customers", response_model=list[CustomerItem])
+def customers() -> list[CustomerItem]:
+    """The demo login list for the UI's dropdown: id, name, city, premium. No phone, no email."""
+    with resources() as (session, _saver):
+        rows = session.scalars(select(Customer).order_by(Customer.id))
+        return [CustomerItem(customer_id=r.id, name=r.name, city=r.city, is_premium=r.is_premium) for r in rows]
 
 
 @app.post("/chat", response_model=ChatResponse)

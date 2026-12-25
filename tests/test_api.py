@@ -149,6 +149,31 @@ def test_an_unknown_customer_is_a_404_and_calls_no_model(api: SimpleNamespace) -
     assert (len(api.lite.seen), len(api.llm.seen)) == (0, 0)
 
 
+# ---- the demo customer list (v5-4) -------------------------------------------------------------
+
+def test_customers_lists_the_demo_logins_in_id_order(api: SimpleNamespace) -> None:
+    response = api.client.get("/customers")
+    assert response.status_code == 200
+    assert response.json() == [
+        {"customer_id": "C0007", "name": "Asha", "city": "Pune", "is_premium": False},
+        {"customer_id": "C0008", "name": "Ravi", "city": "Pune", "is_premium": False},
+    ]
+
+
+def test_customers_never_shows_phone_or_email(api: SimpleNamespace) -> None:
+    response = api.client.get("/customers")
+    assert all(set(row) == {"customer_id", "name", "city", "is_premium"} for row in response.json())
+    assert "a@x.in" not in response.text and "r@x.in" not in response.text  # emails of the test rows
+
+
+def test_customers_needs_no_gemini_key(api: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_key(kind: str = "main") -> None:
+        raise MissingApiKeyError("GOOGLE_API_KEY is not set")
+
+    monkeypatch.setattr(main, "get_llm", no_key)
+    assert api.client.get("/customers").status_code == 200
+
+
 # ---- who owns a thread -------------------------------------------------------------------------
 
 def test_a_foreign_thread_and_an_unknown_thread_get_the_same_refusal(api: SimpleNamespace) -> None:

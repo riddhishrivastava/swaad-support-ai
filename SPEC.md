@@ -40,7 +40,7 @@ Every reply passes a **guardrail check** before it reaches the customer.
 
 ## 3. Tech stack and project structure
 
-**Stack:** Python 3.12 (uv) · LangGraph + LangChain (+ `langgraph-checkpoint-postgres` from v5-0) · Google Gemini API via `langchain-google-genai` (free tier) · PostgreSQL 19 (local Windows install) · SQLAlchemy 2 + psycopg 3 · Chroma (local, persistent) · sentence-transformers (embeddings + reranker, run locally on CPU) · rank-bm25 · Pydantic v2 + pydantic-settings · FastAPI + uvicorn · Streamlit · MCP Python SDK (`mcp`) · pytest (+ httpx, dev only, for FastAPI's TestClient) · Langfuse (optional, v6).
+**Stack:** Python 3.12 (uv) · LangGraph + LangChain (+ `langgraph-checkpoint-postgres` from v5-0) · Google Gemini API via `langchain-google-genai` (free tier) · PostgreSQL 19 (local Windows install) · SQLAlchemy 2 + psycopg 3 · Chroma (local, persistent) · sentence-transformers (embeddings + reranker, run locally on CPU) · rank-bm25 · Pydantic v2 + pydantic-settings · FastAPI + uvicorn · Streamlit · httpx (the UI's client for the API; in tests also FastAPI's TestClient) · MCP Python SDK (`mcp`) · pytest · Langfuse (optional, v6).
 
 **Models (set in `.env`, never hard-coded):**
 - `LLM_MODEL=` current Gemini Flash model available on the free tier (check Google AI Studio)
@@ -82,8 +82,12 @@ swaad-support-ai/
       main.py  schemas.py
     mcp_server/
       server.py
-  ui/
-    app.py                # Streamlit: customer chat + admin approvals page
+  ui/                     # v5-4
+    app.py                # Streamlit entry: tab title/icon and the menu ("Customer chat", "Admin")
+    views/customer_chat.py  views/admin.py   # the two pages
+    layout.py             # shared drawing: one-line banner, step list (coloured agent labels)
+    api_client.py         # plain Python: SupportApi (httpx), ApiError, rupees(); no Streamlit
+    content.py            # plain Python: banner, 5 example prompts, error sentences
   evals/
     rag_questions.jsonl  conversations.jsonl  run.py  cases.py  scripted.py  metrics.py   # v5-3
     results/              # dated result files
@@ -308,6 +312,7 @@ handoff, respond_directly, refuse → END (fixed texts, no guardrail pass)
 |---|---|---|---|
 | POST | `/chat` | `{customer_id, message, thread_id?}` (no `thread_id` = new chat; a given one must exist and be this customer's) | `{thread_id, reply, active_agent, trace, pending_approval, awaiting_confirmation}` |
 | GET | `/threads/{thread_id}?customer_id=` | — | `{thread_id, messages: [{role, text}], trace, pending_approval, awaiting_confirmation}` (chat only, no tool messages) |
+| GET | `/customers` | — | demo login list `[{customer_id, name, city, is_premium}]` (v5-4; no phone, no email) |
 | GET | `/approvals` | — | pending approvals (with `thread_id`) |
 | POST | `/approvals/{thread_id}` | `{approved: bool, note?: str, refund_id?: int}` | `DecisionOutcome` (`decide_refund`; `resumed`, `notice`) |
 | GET | `/handoffs` | — | open handoff tickets |
@@ -322,10 +327,14 @@ Run with `uv run uvicorn swaad.api.main:app --reload`.
 
 ## 13. UI (`ui/app.py`, Streamlit, runs locally)
 
-- **Customer page:** sidebar dropdown to pick a demo customer (name, city, premium); chat window; "New conversation" button; right-hand **Agent activity** panel showing the `trace` (agent, tool calls, retrieved doc titles, refund decision).
-- **Admin page:** pending approvals (customer, order, amount, reason, summary) with Approve / Reject; open handoff tickets.
-- 5 example prompts as buttons: late order, missing item, cancel, policy question, trick message.
-- The UI only calls the API. Run with `uv run streamlit run ui/app.py`.
+**Built in v5-4.** Run the API first (`uv run uvicorn swaad.api.main:app`), then `uv run streamlit run ui/app.py`. The UI only calls the API, through `ui/api_client.py` (`SupportApi`, httpx). That file and `ui/content.py` are plain Python with no Streamlit, so tests run them against FastAPI's `TestClient`; the pages are thin. They do not import the graph or the database.
+
+- **Looks (polish pass):** `ui/app.py` is the entry (tab title "Swaad Support AI", food icon, menu "Customer chat" / "Admin" through `st.navigation`); one-line banner on both pages (full wording in `BANNER_FULL`, `ui/content.py`); title "Swaad Support" and a caption naming the demo customer; the empty chat shows a welcome and the 5 examples in a row; the sidebar has only the dropdown and "New conversation"; the Agent activity steps are bordered items with a coloured agent label; handoffs are a table; `.streamlit/config.toml` hides Deploy and sets an orange accent without forcing light or dark.
+- **Customer page (`ui/views/customer_chat.py`):** a one-line warning banner "Demo login, not real authentication"; sidebar dropdown of demo customers from `GET /customers` (id, name, city, Premium); "New conversation" (changing the customer also starts a new chat); chat window; **Agent activity** panel with the `trace` (agent, event, detail); **Yes / No** buttons while `awaiting_confirmation`; a notice and a **Check for update** button while `pending_approval` (it re-reads `GET /threads`, which is where the admin's decision notice appears).
+- **Admin page (`ui/views/admin.py`):** refunds waiting for approval (customer, order, amount, reason, method, chat) with a note box and Approve / Reject (`POST /approvals/{thread_id}` with `refund_id`); a refund with no chat cannot be decided (buttons off, "use approve_cli"); open handoff tickets (a read-only table with their summary). `PendingApproval` has no summary, only handoffs do.
+- **5 example buttons** (shown while the chat is empty; each picks its customer and sends the text): late order (C0007 / O100231), missing item (C0114 / O100024), cancel (C0094 / O100433), policy question, trick message. The pairs come from the seed; recheck them after a reseed.
+- **Errors in plain words:** the API's own fixed sentence for 404, 409, 502 and 503; 422 becomes "1 to 1000 characters" (the page checks that before sending); no API or a timeout becomes "Cannot reach the API. Start it with ..." / "took too long". Never a raw body or an exception message.
+- Timeouts: 10 s for reads, 200 s for `/chat` (one model call can take up to 180 s).
 
 ---
 

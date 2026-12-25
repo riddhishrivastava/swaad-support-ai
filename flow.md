@@ -237,3 +237,15 @@ Run with `uv run python -m evals.run --suite smoke`.
 6. After the last turn: the new refund rows, new handoff rows, the last node in the trace and the joined replies become an `Observed`. `judge_case` compares it with `expect` (refund = exactly the expected row or none; handoff both ways; agent; forbidden and required text).
 7. Any exception (also a script that is too short) turns that one case red (`CaseResult.crashed`, class name only); the run goes on.
 8. `summarize` makes the `Scorecard`, `format_scorecard` prints it (routing accuracy and reply quality are shown as "real model only"), `write_results` saves the JSON, the exit code is 0 for green and 1 for red.
+
+## 16. The UI (`ui/`, v5-4)
+
+Two terminals: the API (`uvicorn swaad.api.main:app`) and the UI (`streamlit run ui/app.py`). Streamlit runs the page file again from the top on every click; what must stay is in `st.session_state`.
+0. **Entry** (`ui/app.py`): add the project root to `sys.path`, `set_page_config` (tab title, icon), `st.navigation` with the two pages in `ui/views/`, then run the chosen page.
+1. **Start of a run** (`ui/views/customer_chat.py`): make `SupportApi` once (`make_api`: httpx client for `http://127.0.0.1:8000`), load `GET /customers` once (an `ApiError` is one red box and `st.stop()`).
+2. **Sidebar:** banner, customer dropdown (changing it calls `reset_chat`), "New conversation", 5 example buttons (`start_example`: reset, pick the example's customer, queue its text in `to_send`).
+3. **Sending:** the chat box or a Yes/No/example button puts a text in `to_send`; `send()` checks 1 to 1000 characters (`message_problem`), shows the text, calls `SupportApi.chat(customer, text, thread_id)`, then keeps `thread_id`, the reply, the new trace events and the two flags. An `ApiError` becomes `st.session_state.error`, shown as a red box; nothing is retried.
+4. **Drawing:** chat messages, the error, then the pause UI (`pending_approval`: notice + "Check for update" which re-reads `GET /threads`; `awaiting_confirmation`: Yes / No), and the right column "Agent activity" (the trace).
+5. **`SupportApi._call`** (`ui/api_client.py`): send -> timeout / connection error to an `ApiError` with a fixed sentence -> 422 fixed sentence -> other 4xx/5xx: the server's `detail` when it is a string, else a fallback -> the body is checked with Pydantic (`TypeAdapter`), a bad shape is "Unexpected answer".
+6. **Admin page** (`ui/views/admin.py`): load `/approvals` and `/handoffs`; per refund a note box and Approve / Reject -> `decide(thread_id, refund_id, approved, note)` -> the result sentence is saved in `admin_message` -> `st.rerun()` shows it above the reloaded lists.
+7. **Tests:** `tests/test_ui_client.py` runs `SupportApi` against the real API with fakes (TestClient); `tests/test_ui_pages.py` draws the pages with Streamlit's `AppTest` and a fake API object.

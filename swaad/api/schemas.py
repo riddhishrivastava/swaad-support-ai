@@ -62,3 +62,12 @@ class HandoffItem(BaseModel):
     summary: str
     status: str
     created_at: datetime
+
+
+class CustomerItem(BaseModel):
+    """One row of the demo login list (v5-4). No phone and no email: the UI does not need them."""
+
+    customer_id: str
+    name: str
+    city: str
+    is_premium: bool

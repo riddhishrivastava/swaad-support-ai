@@ -1,0 +1,6 @@
+# Looks only. No [theme] base is set, so light or dark follows the user's own Streamlit/browser setting.
+[client]
+toolbarMode = "minimal"   # hides the Deploy button and the dev menu
+
+[theme]
+primaryColor = "#E8590C"  # warm orange
