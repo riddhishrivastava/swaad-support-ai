@@ -76,6 +76,7 @@ swaad-support-ai/
     agents/
       state.py  receptionist.py  order_agent.py  refund_agent.py
       policy_agent.py  guardrails.py  handoff.py
+      memory.py  approval_flow.py   # v5: PostgresSaver + send_message; decide_refund (admin decision)
       graph.py            # builds and compiles the LangGraph graph
     api/
       main.py  schemas.py
@@ -109,7 +110,7 @@ All money in **INR, stored as integer paise** (₹220.50 → `22050`). Display a
 
 **order_items**: `id`, `order_id` FK, `name`, `qty`, `unit_price_paise`, `status` (`ok` | `missing` | `wrong`)
 
-**refunds**: `id`, `order_id` FK, `customer_id` FK, `amount_paise`, `reason` (`late_delivery` | `missing_item` | `wrong_item` | `cancellation`), `item_id` (nullable), `method` (`wallet` | `original_payment`), `status` (`approved` | `pending_approval` | `rejected`), `decided_by` (`agent` | `human`), `created_at`
+**refunds**: `id`, `order_id` FK, `customer_id` FK, `amount_paise`, `reason` (`late_delivery` | `missing_item` | `wrong_item` | `cancellation`), `item_id` (nullable), `method` (`wallet` | `original_payment`), `status` (`approved` | `pending_approval` | `rejected`), `decided_by` (`agent` | `human`), `created_at`, `thread_id` (nullable, v5-1: the chat that made the refund, set by the tool from the session, never by the LLM; NULL for seed rows)
 
 **handoffs**: `id`, `thread_id`, `customer_id`, `order_id` (nullable), `reason`, `summary`, `status` (`open` | `resolved`), `created_at`
 
@@ -279,7 +280,7 @@ handoff, respond_directly, refuse → END (fixed texts, no guardrail pass)
 - **Short-term memory:** the whole message history of the thread is kept and sent to the desks (the receptionist sees only the last 4 chat messages).
 - **Cancel confirmation:** `cancel_order` (order desk) first checks read-only that the order can be cancelled, then calls `interrupt({"kind": "cancel_confirmation", ...})`. The program asks the customer; code (`is_yes`, a strict word list) turns the answer into `Command(resume={"confirmed": bool})`. Only `True` cancels. The model never sees the word list.
 - **Human approval:** `issue_refund` (or the refund inside `cancel_order`) writes a `pending_approval` row when `needs_human` is true. After the guardrail passes, the `human_approval` node calls `interrupt({"kind": "refund_approval", refund_id, customer_id, order_id, amount_paise, reason, method})`. Resume value: `Command(resume={"approved": True | False | None, "note": str})`; `None` = decide later (the id stays in `pending_approvals`). `resolve_refund` sets `approved` / `rejected` and `decided_by="human"`; amount and method never change. It is not an agent tool.
-- **Decision made elsewhere:** `scripts/approve_cli` changes the row only. At the customer's next message `check_decisions` tells them once.
+- **Decision made elsewhere:** if the chat is not waiting at that refund, only the row changes (`resolve_refund`). At the customer's next message `check_decisions` tells them once. Since v5-1 a chat that IS waiting is woken up instead (see "Built in v5-1").
 - **Handoff:** `create_handoff` writes a ticket. In v4 the summary is a template (category, sentiment, order id hint, problems, the customer's last words); no model call. The customer is told a human will reply.
 
 **Built in v5-0 (PostgresSaver):**
@@ -288,7 +289,12 @@ handoff, respond_directly, refuse → END (fixed texts, no guardrail pass)
 - A paused graph survives a restart: a new program, new connection and new graph with the same `thread_id` can `Command(resume=...)`.
 - **New message on a paused thread** (`send_message`): paused on `refund_approval` -> first resume with "decide later" (row stays pending, id goes to `pending_approvals`), then handle the message; paused on `cancel_confirmation` -> the text is the answer (`is_yes`). Plain LangGraph would drop the pause and forget the refund id.
 - `graph_cli <customer_id> [thread_id]` continues an old thread; it refuses a thread saved for another customer.
-- `approve_cli` still only changes the refund row. It cannot find the thread of a refund (no `thread_id` column), so resuming by approval is v5-1.
+- (v5-0 only) `approve_cli` changed just the refund row; the link below closed that in v5-1.
+
+**Built in v5-1 (refund to thread link, admin decision):**
+- `graph_cli` was repaired (it could not run in v5-0) and is tested through `main()`: `graph_cli <customer_id> [thread_id]` starts a chat or continues one and shows the last 4 messages; an unknown thread, another customer's thread and a thread without a customer all give `No saved chat with that id for <customer>.`
+- `refunds.thread_id` (nullable) is written by `issue_refund` and `cancel_order` from the session's thread id.
+- `decide_refund(session, saver, refund_id, approved, note, now_fn)` in `swaad/agents/approval_flow.py` is the one function for the admin decision (CLI now, API in v5-2). It resumes the paused chat only if the refund has a thread, the thread is paused at `refund_approval` for THIS refund and its saved customer is the refund's customer; otherwise it changes only the row. The graph is built with a model that raises if called: resuming makes no model call, needs no Gemini key and no quota. It is not an agent tool.
 
 **Planned (not built yet):**
 - Trim the history to the last 20 messages before LLM calls (do not cut between a tool call and its result).

@@ -162,8 +162,12 @@ def write_refund(
     item_id: str | None,
     decision: RefundDecision,
     now: datetime,
+    thread_id: str | None = None,
 ) -> RefundResult:
-    """Turn an eligible decision into a refunds row (no row when the amount is 0)."""
+    """Turn an eligible decision into a refunds row (no row when the amount is 0).
+
+    `thread_id` is the chat that made the refund (from our code, never from the LLM).
+    """
     if decision.amount_paise == 0:
         return RefundResult(
             refund_id=None,
@@ -185,6 +189,7 @@ def write_refund(
         status=status,
         decided_by="agent",
         created_at=now,  # same clock as the rulebook, so the abuse window is consistent
+        thread_id=thread_id,
     )
     session.add(row)
     session.flush()  # gives the row its id; the caller commits
@@ -221,6 +226,7 @@ def issue_refund(
     reason: str,
     item_id: str | None = None,
     now: datetime | None = None,
+    thread_id: str | None = None,
 ) -> RefundResult | ToolError:
     """Run the rulebook again and write the refund. There is NO amount or method argument."""
     if reason == "cancellation":
@@ -232,4 +238,4 @@ def issue_refund(
     order, cleaned_item, decision = result
     if not decision.eligible:
         return ToolError(error=decision.explanation)  # nothing is written
-    return write_refund(session, customer_id, order, cleaned_item, decision, now)
+    return write_refund(session, customer_id, order, cleaned_item, decision, now, thread_id)

@@ -173,6 +173,9 @@ class Refund(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # The chat (LangGraph thread) that created this refund. NULL for seed rows and rows made
+    # without a chat. Lets an approval find the paused thread (v5-1).
+    thread_id: Mapped[str | None] = mapped_column(String(64), index=True)
 
     order: Mapped["Order"] = relationship(back_populates="refunds")
 

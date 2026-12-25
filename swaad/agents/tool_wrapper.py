@@ -179,7 +179,8 @@ def build_tools(
                 if not (isinstance(answer, dict) and answer.get("confirmed") is True):
                     return ToolError(error=NOT_CONFIRMED_TEXT).model_dump_json()
         return ctx.run(
-            lambda: cancel_order(ctx.session, ctx.customer_id, order_id, now=ctx.now_fn()), writes=True
+            lambda: cancel_order(ctx.session, ctx.customer_id, order_id, now=ctx.now_fn(), thread_id=ctx.thread_id),
+            writes=True,
         )
 
     def _check_refund_eligibility(order_id: str, reason: str, item_id: str | None = None) -> str:
@@ -195,7 +196,7 @@ def build_tools(
     def _issue_refund(order_id: str, reason: str, item_id: str | None = None) -> str:
         return ctx.run(
             lambda: issue_refund(
-                ctx.session, ctx.customer_id, order_id, reason, item_id, now=ctx.now_fn()
+                ctx.session, ctx.customer_id, order_id, reason, item_id, now=ctx.now_fn(), thread_id=ctx.thread_id
             ),
             writes=True,
         )

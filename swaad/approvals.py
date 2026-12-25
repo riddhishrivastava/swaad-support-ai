@@ -40,6 +40,7 @@ class PendingApproval(BaseModel):
     amount_paise: int
     reason: str
     method: str
+    thread_id: str | None = None  # the chat that made the refund (None = no chat, e.g. seed data)
 
 
 def resolve_refund(
@@ -86,6 +87,7 @@ def list_pending_approvals(session: Session) -> list[PendingApproval]:
             amount_paise=r.amount_paise,
             reason=r.reason,
             method=r.method,
+            thread_id=r.thread_id,
         )
         for r in rows
     ]

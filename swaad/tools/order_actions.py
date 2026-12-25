@@ -31,6 +31,7 @@ def cancel_order(
     customer_id: str,
     order_id: str,
     now: datetime | None = None,
+    thread_id: str | None = None,
 ) -> CancelResult | ToolError:
     """Cancel a `placed` order and record its refund. Anything else is an error, nothing written."""
     now = resolve_now(now)
@@ -46,7 +47,7 @@ def cancel_order(
     order.cancelled_at = now
     # Paid order: one `cancellation` refunds row (approved, or pending_approval if needs_human).
     # COD (amount 0): write_refund writes no row and says there is nothing to refund.
-    refund = write_refund(session, customer_id, order, None, decision, now)
+    refund = write_refund(session, customer_id, order, None, decision, now, thread_id)
     return CancelResult(
         order_id=order.id,
         cancelled=True,
