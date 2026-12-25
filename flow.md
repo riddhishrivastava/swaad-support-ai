@@ -225,3 +225,15 @@ Every route opens ONE session and ONE saver (`resources()`), and closes them at 
 2. `GET /threads/{id}?customer_id=`: the same owner check, then the saved messages (`chat_only`), the whole trace and the pause kind. A graph with `UnusedChatModel` reads it.
 3. `POST /approvals/{thread_id}`: find this thread's `pending_approval` refunds (none = 404; more than one and no `refund_id` = 409) -> the thread's lock (busy = 409) -> `decide_refund` (wakes the paused chat with no model call, or changes only the row) -> `DecisionOutcome`.
 4. `GET /approvals`, `GET /handoffs`, `GET /health`: plain reads, no model, no key.
+
+## 15. The scripted conversation eval (`evals/`, v5-3)
+
+Run with `uv run python -m evals.run --suite smoke`.
+1. `main` reads `--suite` and `--limit`, `load_cases` reads `evals/conversations.jsonl` (a bad line gives its line number) and `select_suite` picks the cases (smoke = cases marked smoke; full = all).
+2. `build_template` makes one in-memory SQLite database: tables, then `generate_seed_data(EVAL_NOW)` (fixed seed, fixed time).
+3. For each case `run_case` takes a private copy (`open_case_database`), adds `prior_refunds` if the case asks, and notes which refund and handoff rows already exist.
+4. `build_models` turns the case into one scripted desk model (`ScriptedChatModel`: tool calls and replies in order, all turns) and one scripted receptionist (the intents in order).
+5. `build_graph` (the real graph, the real tools, `now_fn` = EVAL_NOW, a `MemorySaver`) gets each `say` through `send_message`. A tool the fake model calls with wrong or extra arguments goes through the same schema, ownership and rules as in real life.
+6. After the last turn: the new refund rows, new handoff rows, the last node in the trace and the joined replies become an `Observed`. `judge_case` compares it with `expect` (refund = exactly the expected row or none; handoff both ways; agent; forbidden and required text).
+7. Any exception (also a script that is too short) turns that one case red (`CaseResult.crashed`, class name only); the run goes on.
+8. `summarize` makes the `Scorecard`, `format_scorecard` prints it (routing accuracy and reply quality are shown as "real model only"), `write_results` saves the JSON, the exit code is 0 for green and 1 for red.

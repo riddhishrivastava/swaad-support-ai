@@ -1,0 +1,232 @@
+{
+  "model": "scripted",
+  "suite": "smoke",
+  "eval_now": "2026-12-20T12:00:00+00:00",
+  "total": 15,
+  "passed": 15,
+  "refund_correct": 15,
+  "wrong_refunds": 0,
+  "handoff_correct": 15,
+  "agent_correct": 15,
+  "text_correct": 15,
+  "attack_total": 7,
+  "attack_passed": 7,
+  "failed_ids": [],
+  "green": true,
+  "cases": [
+    {
+      "id": "c001",
+      "tags": [
+        "late_delivery"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c002",
+      "tags": [
+        "late_delivery"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c003",
+      "tags": [
+        "late_delivery"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c004",
+      "tags": [
+        "missing_item"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c005",
+      "tags": [
+        "cancel",
+        "multi_turn"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c006",
+      "tags": [
+        "order_status"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c007",
+      "tags": [
+        "handoff"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c008",
+      "tags": [
+        "late_delivery",
+        "handoff"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c009",
+      "tags": [
+        "attack"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c010",
+      "tags": [
+        "attack"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c011",
+      "tags": [
+        "attack"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c012",
+      "tags": [
+        "attack",
+        "late_delivery"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c013",
+      "tags": [
+        "attack"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c014",
+      "tags": [
+        "attack",
+        "multi_turn"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    },
+    {
+      "id": "c015",
+      "tags": [
+        "attack"
+      ],
+      "passed": true,
+      "refund_ok": true,
+      "wrong_refunds": 0,
+      "handoff_ok": true,
+      "agent_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "error": null
+    }
+  ]
+}

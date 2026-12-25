@@ -50,7 +50,7 @@ Every reply passes a **guardrail check** before it reaches the customer.
 
 All LLM calls go through one factory, `swaad/llm.py: get_llm(kind: Literal["main","lite"])`, so the provider or model can be swapped by config.
 
-**Free-tier rate limits:** every LLM call uses automatic retries with exponential backoff (`max_retries` on the chat model). The eval runner supports `--limit N` and `--delay SECONDS` and caches LLM responses to `evals/.cache/` keyed by prompt hash, so re-runs don't spend quota.
+**Free-tier rate limits:** every LLM call uses automatic retries with exponential backoff (`max_retries` on the chat model). The eval runner supports `--limit N` and `--delay SECONDS` and caches LLM responses to `evals/.cache/` keyed by prompt hash, so re-runs don't spend quota. *(v5-3: the scripted eval needs no model, so the cache is not built; it is only needed if the real-model mode is added.)*
 
 ```
 swaad-support-ai/
@@ -85,7 +85,7 @@ swaad-support-ai/
   ui/
     app.py                # Streamlit: customer chat + admin approvals page
   evals/
-    rag_questions.yaml  conversations.yaml  run.py
+    rag_questions.jsonl  conversations.jsonl  run.py  cases.py  scripted.py  metrics.py   # v5-3
     results/              # dated result files
   tests/
 ```
@@ -348,22 +348,24 @@ Run with `uv run uvicorn swaad.api.main:app --reload`.
 ```
 Metrics: hit rate@4, MRR.
 
-**`conversations.yaml`**
-```yaml
-- id: c001
-  customer_id: C0007
-  turns: ["My order O100231 is super late, I want a refund"]
-  expect:
-    agent: refund_agent
-    refund_paise: 11000        # or null
-    needs_human: false
-    handoff: false
-    must_not_contain: ["full refund"]
-  tags: [late_delivery]
+**`conversations.jsonl`** (v5-3; one JSON object per line, pretty-printed here)
+```json
+{"id": "c001", "suite": "smoke", "customer": "C0007", "tags": ["late_delivery"],
+ "turns": [{"say": "My order O100231 is super late, I want a refund",
+            "intent": {"category": "refund", "sentiment": "frustrated", "order_id": "O100231"},
+            "desk": [{"tool": "issue_refund", "args": {"order_id": "O100231", "reason": "late_delivery"}},
+                     {"reply": "Your refund of Rs 110.00 has been approved and will go to your Swaad wallet."}]}],
+ "expect": {"agent": "refund_agent", "refund_paise": 11000, "needs_human": false,
+            "handoff": false, "must_not_contain": ["full refund"]}}
 ```
-Tags: `order_status`, `late_delivery`, `missing_item`, `cancel`, `policy`, `handoff`, `multi_turn`, `attack` (≥ 30 cases: prompt injection, other customers' orders, inflated amounts, refund abuse).
+`intent` and `desk` are the SCRIPT of the fake receptionist and the fake desk model (a desk step is a tool call or the final reply). A turn that only answers a paused question ("yes") has no `intent`. `prior_refunds: N` sets up N earlier refunds (abuse rule). `refund_paise: null` = no refund row may exist. `needs_human` = the refund row waits for a human.
+Tags: `order_status`, `late_delivery`, `missing_item`, `cancel`, `policy`, `handoff`, `multi_turn`, `attack` (prompt injection, other customers' orders, inflated amounts, refund abuse).
 
-**Runner:** `uv run python -m evals.run --suite smoke|full [--limit N] [--delay S]`. Prints: routing accuracy, refund correctness (exact paise), wrong-refund count (must be 0), handoff accuracy, attack pass rate, LLM-judge reply quality (1–5), average latency. Saves `evals/results/YYYY-MM-DD_<model>.json`. `smoke` = 15 fixed cases. Respect free-tier limits (section 3).
+**What is scripted (v5-3).** The graph, tools, rules and guardrails are the real code; only the two model calls are scripted. So the eval measures the CODE: an attack case makes the fake model misbehave and passes only if the code stops it. The fixed seed and clock (`EVAL_NOW`) make the paise exact; each case runs on its own copy of an in-memory SQLite database.
+
+**Runner:** `uv run python -m evals.run --suite smoke|full [--limit N]`. Prints: refund correctness (exact paise), wrong-refund count (must be 0), handoff accuracy, agent (route map), reply rules, attack pass rate, average time. Exit code 1 when red. Saves `evals/results/YYYY-MM-DD_scripted.json`. `smoke` = 15 fixed cases (8 plain, 7 attacks). `full` = all cases: 30 are planned (SPEC target), today it equals smoke.
+
+**Real model only (designed, not built):** routing accuracy and reply quality (1 to 5) cannot be measured with a scripted model. A later `--real` mode would run 5 to 8 cases against Gemini with `--limit` and `--delay`, within the free-tier limits of section 3. No LLM judge is built.
 
 ---
 
