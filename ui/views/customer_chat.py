@@ -113,17 +113,18 @@ if st.session_state.to_send is not None:
     text, st.session_state.to_send = st.session_state.to_send, None
     send(text)
 
-if not st.session_state.messages:  # empty chat: a welcome and the 5 examples in a row
-    st.markdown(f"##### {WELCOME_TEXT}")
-    example_columns = st.columns(len(EXAMPLES))
-    for number, example in enumerate(EXAMPLES):
-        example_columns[number].button(
-            example.label, key=f"example-{number}", on_click=start_example, args=(number,), width="stretch"
-        )
-
-chat_column, trace_column = st.columns([3, 2])
+chat_column, trace_column = st.columns([3, 2])  # right after the title, caption and banner
 
 with chat_column:
+    if not st.session_state.messages:  # empty chat: a welcome and the 5 examples (3 + 2 in a grid)
+        st.markdown(f"##### {WELCOME_TEXT}")
+        for row in (EXAMPLES[:3], EXAMPLES[3:]):
+            example_columns = st.columns(3)
+            for column, example in zip(example_columns, row):
+                column.button(
+                    example.label, key=f"example-{EXAMPLES.index(example)}",
+                    on_click=start_example, args=(EXAMPLES.index(example),), width="stretch",
+                )
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.markdown(message["text"])
