@@ -40,7 +40,7 @@ Every reply passes a **guardrail check** before it reaches the customer.
 
 ## 3. Tech stack and project structure
 
-**Stack:** Python 3.12 (uv) · LangGraph + LangChain (+ `langgraph-checkpoint-postgres` from v5-0) · Google Gemini API via `langchain-google-genai` (free tier) · PostgreSQL 19 (local Windows install) · SQLAlchemy 2 + psycopg 3 · Chroma (local, persistent) · sentence-transformers (embeddings + reranker, run locally on CPU) · rank-bm25 · Pydantic v2 + pydantic-settings · FastAPI + uvicorn · Streamlit · MCP Python SDK (`mcp`) · pytest · Langfuse (optional, v6).
+**Stack:** Python 3.12 (uv) · LangGraph + LangChain (+ `langgraph-checkpoint-postgres` from v5-0) · Google Gemini API via `langchain-google-genai` (free tier) · PostgreSQL 19 (local Windows install) · SQLAlchemy 2 + psycopg 3 · Chroma (local, persistent) · sentence-transformers (embeddings + reranker, run locally on CPU) · rank-bm25 · Pydantic v2 + pydantic-settings · FastAPI + uvicorn · Streamlit · MCP Python SDK (`mcp`) · pytest (+ httpx, dev only, for FastAPI's TestClient) · Langfuse (optional, v6).
 
 **Models (set in `.env`, never hard-coded):**
 - `LLM_MODEL=` current Gemini Flash model available on the free tier (check Google AI Studio)
@@ -78,7 +78,7 @@ swaad-support-ai/
       policy_agent.py  guardrails.py  handoff.py
       memory.py  approval_flow.py   # v5: PostgresSaver + send_message; decide_refund (admin decision)
       graph.py            # builds and compiles the LangGraph graph
-    api/
+    api/                  # v5-2: FastAPI (main.py = routes, schemas.py = Pydantic shapes)
       main.py  schemas.py
     mcp_server/
       server.py
@@ -299,7 +299,6 @@ handoff, respond_directly, refuse → END (fixed texts, no guardrail pass)
 **Planned (not built yet):**
 - Trim the history to the last 20 messages before LLM calls (do not cut between a tool call and its result).
 - Customer context: at the start of a conversation, a short summary (orders and refunds in the last 30 days, premium flag) in the receptionist's prompt.
-- The admin approves / rejects through the API (v5).
 
 ---
 
@@ -307,12 +306,14 @@ handoff, respond_directly, refuse → END (fixed texts, no guardrail pass)
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/chat` | `{customer_id, thread_id, message}` | `{reply, active_agent, trace, pending_approval: bool}` |
-| GET | `/threads/{thread_id}` | — | message history |
-| GET | `/approvals` | — | pending approvals |
-| POST | `/approvals/{thread_id}` | `{approved: bool, note: str}` | resumed reply |
+| POST | `/chat` | `{customer_id, message, thread_id?}` (no `thread_id` = new chat; a given one must exist and be this customer's) | `{thread_id, reply, active_agent, trace, pending_approval, awaiting_confirmation}` |
+| GET | `/threads/{thread_id}?customer_id=` | — | `{thread_id, messages: [{role, text}], trace, pending_approval, awaiting_confirmation}` (chat only, no tool messages) |
+| GET | `/approvals` | — | pending approvals (with `thread_id`) |
+| POST | `/approvals/{thread_id}` | `{approved: bool, note?: str, refund_id?: int}` | `DecisionOutcome` (`decide_refund`; `resumed`, `notice`) |
 | GET | `/handoffs` | — | open handoff tickets |
 | GET | `/health` | — | `{status: "ok"}` |
+
+**Built in v5-2.** `reply` = every new customer-visible reply of that call, joined by a blank line; `trace` = only that call's events. `pending_approval` = paused at a refund approval; `awaiting_confirmation` = paused at the cancel question (the question is the end of `reply`; the next `/chat` message is the answer). Status codes: 404 unknown customer, or the one refusal text `No saved chat with that id for <customer>.` for an unknown, foreign or customer-less thread (a client cannot invent a thread id); 404 on `/approvals/{thread_id}` when nothing waits on the thread; 409 busy thread (a lock per thread id, in this process, never waits), more than one pending refund without `refund_id`, or `decide_refund` refused; 422 bad input (message 1 to 1000 characters); 502 a failed run (class name only); 503 no model key (only `/chat`) or no database. One database session and one saver per request. Approval routes need no Gemini key (`decide_refund` uses a model that must never be called).
 
 `customer_id` is a demo "login" chosen in the UI; the README states clearly that this is not real authentication.
 Run with `uv run uvicorn swaad.api.main:app --reload`.

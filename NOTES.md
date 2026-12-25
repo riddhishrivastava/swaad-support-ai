@@ -32,7 +32,26 @@
 | v4-7-wrapup | Docs, plus (since the second commit) a small code fix: SPEC sections 8, 11 and 16 match the code; flow.md, NOTES.md, bugs.md and CLAUDE.md updated; session numbers renamed (PostgresSaver = v5-0). Code fix: `swaad/llm.py` time limit per request and retries for dropped connections (see "Decisions in v4-7"), `tests/test_llm.py` rewritten for it. 609 tests pass. Tag v4 goes on the LAST v4-7 commit, f56b06d (you tag it yourself on main after the real-Gemini checks; it is not part of v5) | 1st: 04bf055 (docs); 2nd: f56b06d (code fix) |
 | v5-0-postgres-memory | `uv add langgraph-checkpoint-postgres` (3.3.0, plus `psycopg-pool` 3.3.4), `swaad/agents/memory.py` (`postgres_saver`, `send_message`, `pending_interrupt`, `STATE_TYPES`), `scripts/graph_cli.py` uses PostgresSaver and takes an optional thread id, `tests/test_postgres_memory.py` (10 tests); 619 tests pass | d89ea83 |
 | v5-1a-graph-cli-fix | Stage A of v5-1: `tests/test_graph_cli.py` (10 tests that run `graph_cli.main()`), `scripts/graph_cli.py` repaired and split (`parse_args`, `check_old_thread`, `show_context`, `chat_loop`, `main`); bugs.md row and the v5-0 correction. 629 tests pass. Stage B is the next row | 0563ab9 |
-| v5-1b-refund-thread-link | Stage B of v5-1: `refunds.thread_id` (nullable, written by `write_refund` from `issue_refund` and `cancel_order`, value from `ToolContext`), `swaad/agents/approval_flow.py` (`decide_refund`, `DecisionOutcome`, `UnusedChatModel`), `approve_cli` uses it and `list` shows the thread, `PendingApproval.thread_id`; SPEC sections 3, 4, 11; flow.md, bugs.md, NOTES, CLAUDE. 3 test files (new `test_refund_thread_link.py` 8, `test_decide_refund.py` 14, `test_approval_cli.py` +6). 658 tests pass, 0 skipped | (not committed yet) |
+| v5-1b-refund-thread-link | Stage B of v5-1: `refunds.thread_id` (nullable, written by `write_refund` from `issue_refund` and `cancel_order`, value from `ToolContext`), `swaad/agents/approval_flow.py` (`decide_refund`, `DecisionOutcome`, `UnusedChatModel`), `approve_cli` uses it and `list` shows the thread, `PendingApproval.thread_id`; SPEC sections 3, 4, 11; flow.md, bugs.md, NOTES, CLAUDE. 3 test files (new `test_refund_thread_link.py` 8, `test_decide_refund.py` 14, `test_approval_cli.py` +6). 658 tests pass, 0 skipped | 881d14e |
+| v5-2-api | `swaad/api/` (`main.py` 6 routes, lock per thread, one session + saver per request; `schemas.py`), `tests/test_api.py` (26 tests: TestClient, fake models, refusal cases, paused refund approved through the API, busy thread, no error leaks, one real-Postgres test). `uv add fastapi`, `uv add uvicorn`, `uv add --dev httpx` (run by you). SPEC sections 3, 11, 12; flow.md, bugs.md, CLAUDE.md. 684 tests pass, 0 skipped. Checked by hand against the real Postgres: /health, /approvals, /handoffs, 404s, 422 (no Gemini) | (not committed yet) |
+
+## v5-2 results and decisions (the API)
+
+- **Routes** (SPEC section 12): `POST /chat`, `GET /threads/{id}?customer_id=`, `GET /approvals`, `POST /approvals/{thread_id}`, `GET /handoffs`, `GET /health`. Run: `uv run uvicorn swaad.api.main:app`; the page `/docs` lists them.
+- **Your answers to the plan:** busy thread = 409 at once; `refund_id` optional in the approval body; `thread_id` in the /chat answer; the cancel question is the `reply` AND `awaiting_confirmation: true` (the UI does not parse text); one joined `reply` string; `httpx` dev only.
+- **Owner rule:** a thread belongs to the customer saved in its state. Unknown, foreign and customer-less threads give the same 404 text. A client may NOT invent a thread id (unknown = refused), so "unknown" and "someone else's" cannot be told apart. The owner check comes BEFORE the lock, so a busy thread never reveals its owner either.
+- **Lock:** one `threading.Lock` per thread id, taken without waiting (busy = 409, nothing changes). `POST /approvals/{thread_id}` returns 404 (not 409) when the thread has no pending refund, also for a second decision on the same refund; 409 only for "busy", "more than one pending, send refund_id" and "decide_refund said no".
+- **Errors:** the customer sees the class name only (`Sorry, that failed (RuntimeError)...`, 502); no key = 503 on /chat only; database or schema problem = 503. A test proves a secret in the exception text never reaches the answer.
+- **Tests that can fail:** written first (26 failed against a stub with no routes), then built (26 passed). Deliberately broken once each: owner check removed (1 test failed), lock never refuses (1), trace not cut to the new events (1), error text leaked (1); restored, all pass.
+
+### Known limits of v5-2
+
+- The lock is inside one process: run ONE uvicorn process. Several workers would need a database lock.
+- The admin routes have no login, and `customer_id` is a demo login, not real authentication (the README must say so).
+- A notice saved when an admin approves (the chat was woken up) is in `GET /threads`, not in the answer of the customer's next `POST /chat` (that answer only has what is new in that call). The UI (v5-4) reads the thread.
+- Refunds with no thread (seed rows) cannot be decided through the API (`approve_cli` still can).
+- Every request opens two Postgres connections and checks the memory schema (a few ms; a pool is not worth it locally).
+- Not run with real Gemini: `POST /chat` was only tested with fake models.
 
 ## v5-1 results and decisions (stage A: graph_cli)
 
@@ -55,7 +74,7 @@
 
 ### Known limits of v5-1
 
-- A chat and an approval at the same moment on one thread are not locked (local single user). The API (v5-2) can add a lock per thread.
+- (Closed in v5-2: the API holds a lock per thread; `graph_cli` and `approve_cli` still do not use it.) A chat and an approval at the same moment on one thread are not locked in the CLIs.
 - Refunds made before v5-1 (and seed refunds) have no thread: row only.
 - The human's note is still kept in the trace only (`decision_note` column is deferred).
 - Only the refund the chat is waiting at is resumed; a second pending refund of the same thread is decided as row only (its notice comes at the next message).

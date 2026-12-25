@@ -217,3 +217,11 @@ Run with `uv run pytest`.
 ## 13. graph_cli structure (v5-1)
 
 `main()` -> `parse_args` (customer, optional thread) -> `get_llm` x2 -> `get_session` + `postgres_saver()` -> customer must exist -> thread id = the given one or `cli-<8 hex>` -> `build_graph(..., saver)` -> for a given thread: `saved_state`, `check_old_thread`, `show_context` -> `chat_loop(graph, session, config, customer_id, saved)`. `chat_loop` reads lines, calls `send_message` (copes with a paused thread), handles the cancel question and the dev admin line, prints only new replies and trace events. `tests/test_graph_cli.py` runs `main()` itself with fakes (v5-1).
+
+## 14. The API (`swaad/api/main.py`, v5-2)
+
+Every route opens ONE session and ONE saver (`resources()`), and closes them at the end.
+1. `POST /chat {customer_id, message, thread_id?}`: Pydantic cleans the input (422 if bad) -> `get_llm` x2 (no key = 503) -> customer must exist (404) -> with a `thread_id`: `own_thread_state` (the thread must exist and hold this customer, else the one 404 refusal; nothing is created) -> without one: new `api-<8 hex>` -> `thread_guard` (the lock of that thread, busy = 409) -> build the graph, remember the old message ids and the old trace length -> `send_message` (copes with a paused thread) -> keep only the replies and trace events that are new -> answer. If the graph paused, `pending_approval` (refund) or `awaiting_confirmation` (the cancel question is added to `reply`). Any error in the run: rollback, 502 with the class name only.
+2. `GET /threads/{id}?customer_id=`: the same owner check, then the saved messages (`chat_only`), the whole trace and the pause kind. A graph with `UnusedChatModel` reads it.
+3. `POST /approvals/{thread_id}`: find this thread's `pending_approval` refunds (none = 404; more than one and no `refund_id` = 409) -> the thread's lock (busy = 409) -> `decide_refund` (wakes the paused chat with no model call, or changes only the row) -> `DecisionOutcome`.
+4. `GET /approvals`, `GET /handoffs`, `GET /health`: plain reads, no model, no key.
