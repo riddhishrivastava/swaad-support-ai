@@ -30,7 +30,17 @@
 | v4-6-approval | `swaad/approvals.py` (`resolve_refund`, `list_pending_approvals`), `swaad/agents/confirm.py` (`is_yes`, question), cancel `interrupt` inside the `cancel_order` tool (`build_tools(confirm_cancel=True)`, order desk only), graph nodes `check_decisions` + `human_approval`, `scripts/approve_cli.py`, `graph_cli` handles pauses + dev admin prompt, 3 new test files + 2 test edits; 588 tests pass | ddca4c1 |
 | v4-6b-retry | `LLM_MAX_ATTEMPTS = 7` in `swaad/llm.py` (503 / 429 retried for about 70 s per model call), fake-error tests in `tests/test_llm.py` | 2138a64 |
 | v4-7-wrapup | Docs, plus (since the second commit) a small code fix: SPEC sections 8, 11 and 16 match the code; flow.md, NOTES.md, bugs.md and CLAUDE.md updated; session numbers renamed (PostgresSaver = v5-0). Code fix: `swaad/llm.py` time limit per request and retries for dropped connections (see "Decisions in v4-7"), `tests/test_llm.py` rewritten for it. 609 tests pass. Tag v4 goes on the LAST v4-7 commit, after the real-Gemini checks | 1st: 04bf055 (docs); 2nd: (not committed yet, add the hash with the next commit) |
-| v5-0-postgres-memory | `uv add langgraph-checkpoint-postgres` (3.3.0, plus `psycopg-pool` 3.3.4), `swaad/agents/memory.py` (`postgres_saver`, `send_message`, `pending_interrupt`, `STATE_TYPES`), `scripts/graph_cli.py` uses PostgresSaver and takes an optional thread id, `tests/test_postgres_memory.py` (10 tests); 619 tests pass | (not committed yet) |
+| v5-0-postgres-memory | `uv add langgraph-checkpoint-postgres` (3.3.0, plus `psycopg-pool` 3.3.4), `swaad/agents/memory.py` (`postgres_saver`, `send_message`, `pending_interrupt`, `STATE_TYPES`), `scripts/graph_cli.py` uses PostgresSaver and takes an optional thread id, `tests/test_postgres_memory.py` (10 tests); 619 tests pass | d89ea83 |
+| v5-1a-graph-cli-fix | Stage A of v5-1: `tests/test_graph_cli.py` (10 tests that run `graph_cli.main()`), `scripts/graph_cli.py` repaired and split (`parse_args`, `check_old_thread`, `show_context`, `chat_loop`, `main`); bugs.md row and the v5-0 correction. 629 tests pass. Stage B (refund `thread_id`, `decide_refund`, `approve_cli`, SPEC) comes after "stage B" | (not committed yet) |
+
+## v5-1 results and decisions (stage A: graph_cli)
+
+- Order of work: tests first. Against the old file 7 of the 10 new tests failed with `NameError: name 'MemorySaver' is not defined`; the 3 that passed were the "customer must exist" and two usage-line tests (that part was already right). Then the fix; then 629 passed (619 + 10), 0 skipped.
+- The tests call `graph_cli.main()` itself. They replace only what is outside our code: `get_llm` (fake desk model + fake receptionist), `get_session` (the test database), `postgres_saver` (one shared `MemorySaver` per test, like one Postgres database), `input` (a list of typed lines) and `sys.argv`.
+- New behaviour: `graph_cli C0007` starts a new thread (`Chatting as C0007 (thread cli-xxxxxxxx)`). `graph_cli C0007 <thread>` continues it: `Continuing thread <id> as C0007 (N messages saved)`, then "Earlier in this chat:" with the last 4 chat messages (human and AI text only), so the customer sees what happened while away (for example an approval notice). Those messages and the saved trace are not printed again as new.
+- Refusal: an unknown thread id, another customer's thread and a thread that has no customer yet all print the SAME line, `No saved chat with that id for C0008.`, and exit before any model call or any write. A test checks that nothing is read from the keyboard, no model is called and the thread is unchanged.
+- Not changed: `show_new_replies`, `ask_admin`, the pause handling (cancel question, dev admin line) and `send_message` behave as before (two of the new tests run both pauses inside `main()`).
+- Known limits: `graph_cli` was still not run by hand with real Gemini and the real Postgres; the real saver is only covered by `tests/test_postgres_memory.py`. A thread whose first message failed before the receptionist saved a customer cannot be continued (it is refused; start a new thread).
 
 ## v5-0 results and decisions (PostgresSaver)
 
@@ -40,14 +50,14 @@
 - Allow-list finding: `saver.with_allowlist(...)` does nothing in LangGraph's default mode, so the saver gets `JsonPlusSerializer(allowed_msgpack_modules=STATE_TYPES)` (strict). The "Deserializing unregistered type ...Intent" warning is gone (test + control test). A new custom type in `SupportState` must be added to `STATE_TYPES`.
 - Paused thread + new message: `send_message` resumes a paused refund approval with "decide later" and then handles the message; a paused cancel confirmation takes the text as the answer. Without it LangGraph drops the pause and forgets the refund id (documented by a test).
 - Tests: restart test (pause, close saver and connection, new saver + new graph, same `thread_id`, approve: row `approved / human`), schema test, warning + control test, strict serializer test, 4 send_message tests (paused refund, decision announced once, paused cancel, no pause; MemorySaver, no Postgres), 1 test documenting plain LangGraph behaviour. The Postgres tests use a throw-away schema `swaad_checkpoints_test` (dropped after each test) and are skipped if Postgres is unreachable. Last full run: **619 passed, 0 skipped** (10 new, of which 4 need Postgres and all 4 ran).
-- `graph_cli <customer_id> [thread_id]`: continues an old thread; refuses a thread saved for another customer or an unknown thread id. NOT checked with real Gemini (daily quota used up today); the Postgres part is covered by the tests only.
+- **CORRECTION (v5-1):** the next claim in the original v5-0 report was WRONG, so it is struck out: ~~`graph_cli <customer_id> [thread_id]`: continues an old thread; refuses a thread saved for another customer or an unknown thread id. NOT checked with real Gemini; the Postgres part is covered by the tests only.~~ The committed `graph_cli.py` used `MemorySaver()` without importing it, used `saved` without creating it, and made a new thread id every time, so it crashed on the first run and nothing was continued or refused. No test ran `main()`. Fixed in v5-1 (see "v5-1 results", bugs.md).
 
 ### Known limits of v5-0
 
 - Re-seeding the database leaves old checkpoints that point to refund ids that no longer match. Dev only: start a new thread (or `DROP SCHEMA swaad_checkpoints CASCADE;`).
 - Checkpoints grow forever (no cleanup). The history is not trimmed (still deferred).
 - `send_message` on a paused refund thread always means "decide later"; the admin can still decide through `approve_cli` (row) and the customer is told at the next message.
-- `graph_cli` with Postgres memory was not run by hand against real Gemini.
+- (Corrected in v5-1: `graph_cli` had never run at all in v5-0; it is now tested through `main()` with fakes and an in-memory saver. It is still not run by hand against real Gemini and the real Postgres.)
 
 ## Decisions in v4-7 (code fix, 25 Dec)
 
