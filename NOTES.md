@@ -29,13 +29,21 @@
 | v4-5-graph | `swaad/agents/graph.py` (`build_graph`, 8 nodes, retry, template handoff, `MemorySaver`), `scripts/graph_cli.py`, `tests/test_graph.py` (17 tests), 2 new `SupportState` fields; 538 tests pass | 0e9fb9c |
 | v4-6-approval | `swaad/approvals.py` (`resolve_refund`, `list_pending_approvals`), `swaad/agents/confirm.py` (`is_yes`, question), cancel `interrupt` inside the `cancel_order` tool (`build_tools(confirm_cancel=True)`, order desk only), graph nodes `check_decisions` + `human_approval`, `scripts/approve_cli.py`, `graph_cli` handles pauses + dev admin prompt, 3 new test files + 2 test edits; 588 tests pass | ddca4c1 |
 | v4-6b-retry | `LLM_MAX_ATTEMPTS = 7` in `swaad/llm.py` (503 / 429 retried for about 70 s per model call), fake-error tests in `tests/test_llm.py` | 2138a64 |
-| v4-7-wrapup | SPEC sections 8, 11 and 16 match the code; flow.md, NOTES.md, bugs.md and CLAUDE.md updated; session numbers renamed (PostgresSaver = v5-0); 593 tests pass; tag v4 waits for the real-Gemini checks | (not committed yet) |
+| v4-7-wrapup | Docs, plus (since the second commit) a small code fix: SPEC sections 8, 11 and 16 match the code; flow.md, NOTES.md, bugs.md and CLAUDE.md updated; session numbers renamed (PostgresSaver = v5-0). Code fix: `swaad/llm.py` time limit per request and retries for dropped connections (see "Decisions in v4-7"), `tests/test_llm.py` rewritten for it. 609 tests pass. Tag v4 goes on the LAST v4-7 commit, after the real-Gemini checks | 1st: 04bf055 (docs); 2nd: (not committed yet, add the hash with the next commit) |
+
+## Decisions in v4-7 (code fix, 25 Dec)
+
+- Seen with real Gemini: "Sorry, that failed (RemoteProtocolError)" twice, and one `graph_cli` call that hung 15+ minutes (Ctrl+C ignored). Causes found in the installed libraries: no request timeout; the Google SDK does not retry `RemoteProtocolError` / `ReadError`; the SDK retried every 429, also a daily quota.
+- This REPLACES the v4-6b mechanism (SDK retry with `max_retries=7`). Now `get_llm` builds a small subclass of `ChatGoogleGenerativeAI` (`retrying_gemini_class`) that runs `_generate` inside `call_with_retries`, with the SDK's own retry off (`max_retries=1`). `bind_tools` and `with_structured_output` keep working (tested).
+- Numbers (all in `swaad/llm.py`): `MODEL_TIMEOUT_SECONDS = 60` (a normal call took about 29 s on a busy day); `LLM_MAX_ATTEMPTS = 7` for busy errors (waits 1, 2, 4, 8, 16, 32 s, about 70 s, as in v4-6b); `CONNECTION_MAX_ATTEMPTS = 3` for cut connections and timeouts (waits 1, 2 s); `LLM_TOTAL_SECONDS = 120`: no new try starts after 120 s. Longest wait for ONE model call = 120 + 60 = 180 s.
+- Daily-quota 429 ("per day" in the error text) is never retried; a per-minute 429 shares the busy budget; 400, 401, 403, 404 are never retried. `classify_error` also looks through `__cause__` because langchain wraps SDK errors.
+- Not covered: `_stream` and async calls (nothing uses them in v4); no limit per message (only per model call).
 
 ## v4 results (summary)
 
-- **Tag v4: PENDING.** It is created on the v4-7 wrap-up commit only after the two real-Gemini checks below pass. If one fails: log it in bugs.md, fix as v4-7b, re-run the check, then tag the fixed commit. (Write the hash here when done.)
+- **Tag v4: PENDING.** It is created on the LAST v4-7 commit (the code-fix commit, not 04bf055) only after the two real-Gemini checks below pass. If one fails: log it in bugs.md, fix as v4-7b, re-run the check, then tag the fixed commit. (Write the hash here when done.)
 - Built: `SupportState` + `Intent`, receptionist (lite model, last 4 chat messages, `route()`), 3 desks with their own tools, code-only guardrails with one retry then handoff, template handoff, `check_decisions` + `human_approval`, cancel confirmation by `interrupt` inside `cancel_order`, `resolve_refund` / `approve_cli`, `graph_cli`, 503 retry (about 70 s per model call). Memory is `MemorySaver` (RAM).
-- 593 tests pass (no Postgres, model or Gemini needed). Commits: v4-5 0e9fb9c, v4-6 ddca4c1, v4-6b 2138a64.
+- 609 tests pass (no Postgres, model or Gemini needed). Commits: v4-5 0e9fb9c, v4-6 ddca4c1, v4-6b 2138a64, v4-7 docs 04bf055, v4-7 code fix (hash added with the next commit).
 - RAG eval unchanged (no change to retrieval in v4): filtered MRR 0.941, unfiltered 0.892. There is no conversation eval yet; v5 builds it and sets that baseline.
 - SPEC sections 8, 11 and 16 now match the code (v4-7).
 
@@ -47,7 +55,7 @@
 - Only the first pending refund of one message is shown to the admin; the others go to `pending_approvals`.
 - A retry cannot undo a write that already happened (the reply is redone only).
 - If a model call fails mid-message, the finished steps stay saved and retyping the message adds it twice.
-- The 503 retry has not been seen with real Gemini; the cap is per model call.
+- The retries and the 60 s time limit have not been seen with real Gemini (tests use fake errors). The caps are per model call: one call waits at most 180 s, but a message makes 1 to 5 calls, so a long outage can still take minutes per message. The "per day" wording used to spot a daily quota comes from the Gemini error text seen on 24 Dec; if Google changes it, a daily 429 is retried like a busy one (about 70 s, then fails).
 - The human's note is kept in the trace only (no `decision_note` column).
 - Guardrail limits: see "Known limits of the guardrails". Remaining v3 limits: no wallet balance, handoff `order_id` NULL, racing refunds.
 - Deferred: PostgresSaver (v5-0), trim to the last 20 messages, customer-context summary, query rewriting, `decision_note` column.
@@ -56,7 +64,7 @@
 
 ```powershell
 uv run pytest -q
-# expected: 593 passed
+# expected: 609 passed
 
 uv run python -c "from swaad.agents.state import SupportState; print(list(SupportState.__annotations__))"
 # expected: ['messages', 'customer_id', 'intent', 'active_agent', 'pending_refund', 'handoff_id', 'guardrail_retries', 'guardrail_problems', 'pending_approvals', 'trace']
