@@ -1,8 +1,10 @@
 """Chat with the v4 graph (receptionist, desks, guardrails) in the terminal, as one customer, on the REAL database.
 
-Run with: uv run python -m scripts.graph_cli C0007
+Run with: uv run python -m scripts.graph_cli C0007            (a new chat)
+          uv run python -m scripts.graph_cli C0007 <thread_id>  (continue an old chat)
 Type "quit" to leave. Refunds, cancellations and handoffs really are written.
-Memory is in RAM only (MemorySaver): it is gone when you quit.
+Memory is in PostgreSQL (PostgresSaver, schema swaad_checkpoints): the chat is still there after
+you quit, and the thread id is printed at the start so you can continue it later.
 
 Two kinds of pause (v4-6):
 - Cancel: the graph asks "Cancel order O...? Reply yes or no." and your next line is the answer.
@@ -14,19 +16,20 @@ import sys
 import uuid
 
 from langchain_core.messages import AIMessage
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
+from psycopg import OperationalError
 from sqlalchemy.exc import SQLAlchemyError
 
 from swaad.agents.confirm import is_yes
 from swaad.agents.graph import build_graph
+from swaad.agents.memory import CheckpointSetupError, pending_interrupt, postgres_saver, send_message
 from swaad.agents.support_agent import reply_text
 from swaad.db.models import Customer
 from swaad.db.session import get_session
 from swaad.llm import MissingApiKeyError, get_llm
 from swaad.tools.refund_tools import format_rupees
 
-USAGE = "Usage: uv run python -m scripts.graph_cli <customer_id>   (for example C0007)"
+USAGE = "Usage: uv run python -m scripts.graph_cli <customer_id> [thread_id]   (for example C0007)"
 
 
 def show_new_replies(messages: list, shown_ids: set[str]) -> None:
@@ -56,7 +59,7 @@ def ask_admin(payload: dict) -> dict:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         raise SystemExit(USAGE)
     customer_id = sys.argv[1].strip().upper()  # like the session: from the command line, not the chat
 
@@ -75,8 +78,9 @@ def main() -> None:
             config = {"configurable": {"thread_id": thread_id}}
             print(f"Chatting as {customer_id} (thread {thread_id}). Type 'quit' to leave.\n")
 
-            shown_ids: set[str] = set()  # replies already printed
-            shown_events = 0  # the trace grows for the whole chat; print only the new part
+            # replies already printed: with an old thread, everything saved so far counts as seen
+            shown_ids: set[str] = {m.id or "" for m in saved.get("messages", [])}
+            shown_events = len(saved.get("trace", []))  # the trace grows for the whole chat; print only the new part
             while True:
                 try:
                     text = input("You: ").strip()
@@ -87,10 +91,11 @@ def main() -> None:
                     break
                 if not text:
                     continue
-                graph_input: object = {"messages": [("user", text)]}
+                graph_input: object | None = None  # None = the first call goes through send_message
                 while True:  # more than once when the graph pauses and we resume it
                     try:
-                        result = graph.invoke(graph_input, config=config)
+                        # send_message also copes with a thread that was left paused
+                        result = send_message(graph, config, text) if graph_input is None else graph.invoke(graph_input, config=config)
                     except Exception as exc:  # API errors, rate limits, step limit
                         session.rollback()  # never leave a half-written change behind
                         # Class name only: the message could contain request details.
@@ -112,7 +117,9 @@ def main() -> None:
                 for event in result["trace"][shown_events:]:
                     print(f"  [{event['agent']}] {event['event']}: {event['detail']}")
                 shown_events = len(result["trace"])
-    except SQLAlchemyError as exc:
+    except CheckpointSetupError as exc:
+        raise SystemExit(str(exc))
+    except (SQLAlchemyError, OperationalError) as exc:
         raise SystemExit(f"Database error ({type(exc).__name__}). Is PostgreSQL running?")
 
 

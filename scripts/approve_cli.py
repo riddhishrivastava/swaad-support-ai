@@ -4,9 +4,9 @@
   uv run python -m scripts.approve_cli approve 17 "photos checked"
   uv run python -m scripts.approve_cli reject 17 "no proof"
 
-It only changes the refunds row (status + decided_by="human"). It cannot wake a paused graph:
-MemorySaver lives in the memory of the chat program. The customer hears about the decision
-on their next message. (After v5-0, PostgresSaver will let this script resume the graph too.)
+It only changes the refunds row (status + decided_by="human"). It does NOT wake a paused graph
+(also after v5-0: the refunds table does not say which thread a refund belongs to; that link and
+approval through the API are v5-1). The customer hears about the decision on their next message.
 """
 
 import sys

@@ -15,7 +15,7 @@ Full spec: `SPEC.md` (single source of truth). Session log: `NOTES.md`.
 
 ## Current version
 **v5 — PostgresSaver memory (v5-0), conversation evals, FastAPI, Streamlit UI (SPEC sections 11, 12, 13 and 15).**
-Build ONLY this version. No MCP server, Langfuse or GitHub Actions (v6). Start with v5-0 (PostgresSaver); ask me before `uv add langgraph-checkpoint-postgres`.
+Build ONLY this version. No MCP server, Langfuse or GitHub Actions (v6). v5-0 (PostgresSaver) is built (`swaad/agents/memory.py`); next is v5-1.
 The v4 graph exists and is reused (`swaad/agents/graph.py`, `receptionist.py`, `specialists.py`, `guardrails.py`, `confirm.py`, `swaad/approvals.py`), together with the v3 tools and rulebook (`swaad/rules`, `swaad/tools`). `support_agent.py` and `agent_cli` are the old single agent.
 Tag v4 is created only after the real-Gemini checks in NOTES.md ("v4 validation") pass.
 If a task seems to need a later-version feature, stop and ask me.
@@ -51,4 +51,4 @@ If a task seems to need a later-version feature, stop and ask me.
 - v3 complete (v3-1 to v3-6). Rulebook `check_refund_eligibility` (5 limits), 8 tools (4 read, 4 write), single tool-calling agent (`create_agent`, Gemini), `agent_cli`. Help docs and SPEC section 6 now match the code (COD refunds go to the wallet; no late refund until delivered; abuse = 3 or more refunds already in 30 days). 389 tests pass. RAG eval after the doc edits (49 chunks): filtered MRR 0.941, unfiltered 0.892. Known limits in NOTES.md ("Known limits of v3").
 - v4 built (v4-1 to v4-7; commits v4-5 0e9fb9c, v4-6 ddca4c1, v4-6b 2138a64, wrap-up v4-7: docs 04bf055 + a code fix for timeouts and dropped connections, 2nd hash added with the next commit). Receptionist (lite model, last 4 messages), 3 desks with own tools, code-only guardrails (retry once, then handoff), cancel confirmation by `interrupt` in the tool, refund approval node + `approve_cli`, `graph_cli`, model time limit and retries (60 s per request). Memory is `MemorySaver` (RAM). 609 tests pass. **Tag v4 pending (goes on the LAST v4-7 commit)** the real-Gemini checks (NOTES.md "v4 validation"). SPEC sections 8, 11 and 16 match the code. Known limits: NOTES.md "Known limits of v4".
 - Baseline to show before v5 work: RAG eval filtered MRR 0.941, unfiltered 0.892 (hit@4 100%). No conversation eval exists yet; v5 creates it.
-- Next: v5-0 PostgresSaver (ask before adding the package), then the rest of v5. Deferred: trim to 20 messages, customer-context summary, query rewriting.
+- v5-0 built (not committed yet): PostgresSaver in schema `swaad_checkpoints`, strict state-type allow-list, `send_message` for paused threads, `graph_cli` with optional thread id; 619 tests pass. `approve_cli` still only changes the row (refund-to-thread link is v5-1). Next: v5-1 (conversation evals, API, UI). Deferred: trim to 20 messages, customer-context summary, query rewriting.

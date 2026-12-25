@@ -163,11 +163,11 @@ Run with `uv run python -m scripts.agent_cli C0007`.
 
 ## 10g. The graph (`swaad/agents/graph.py`, `scripts/graph_cli.py`) - v4-5
 
-Run with `uv run python -m scripts.graph_cli C0007` (real Gemini, real DB, memory in RAM).
+Run with `uv run python -m scripts.graph_cli C0007` (real Gemini, real DB, memory in PostgreSQL since v5-0; add a thread id as 2nd argument to continue an old chat).
 
 Since v4-6 the graph starts with `check_decisions` (START -> check_decisions -> receptionist) and `guardrail_check` can go to `human_approval` (flow 12). SPEC section 8 shows the picture.
 
-1. `build_graph(llm, session, customer_id, thread_id, checkpointer, lite_llm, now_fn)` makes one `ToolContext`, the 3 desks and the compiled graph. The checkpointer is a `MemorySaver`; the `thread_id` in the invoke config is the conversation.
+1. `build_graph(llm, session, customer_id, thread_id, checkpointer, lite_llm, now_fn)` makes one `ToolContext`, the 3 desks and the compiled graph. The checkpointer is a `PostgresSaver` (`swaad/agents/memory.py`, schema `swaad_checkpoints`) in real programs and a `MemorySaver` in unit tests; the `thread_id` in the invoke config is the conversation. A graph that paused at an approval survives a restart: build a new graph with a new saver connection and the same `thread_id`, then `Command(resume=...)`. `send_message(graph, config, text)` is the way to give a customer message to a graph that may be paused: a paused refund approval is first resumed with "decide later", a paused cancel question takes the text as its answer.
 2. START -> `receptionist` node: `classify_message` reads `chat_only(messages)` (no tool calls or results) plus `active_agent`, returns an `Intent`. The node also writes `customer_id` from the session and resets `guardrail_retries` / `guardrail_problems`.
 3. `route(intent)` is the conditional edge: order desk, refund desk, policy desk, `handoff`, `respond_directly` or `refuse`.
 4. A desk node runs its agent on the saved messages and returns only the NEW messages, sets `active_agent`, and adds trace events (one per tool call, one "reply drafted").

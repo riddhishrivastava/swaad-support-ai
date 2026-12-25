@@ -40,7 +40,7 @@ Every reply passes a **guardrail check** before it reaches the customer.
 
 ## 3. Tech stack and project structure
 
-**Stack:** Python 3.12 (uv) · LangGraph + LangChain · Google Gemini API via `langchain-google-genai` (free tier) · PostgreSQL 19 (local Windows install) · SQLAlchemy 2 + psycopg 3 · Chroma (local, persistent) · sentence-transformers (embeddings + reranker, run locally on CPU) · rank-bm25 · Pydantic v2 + pydantic-settings · FastAPI + uvicorn · Streamlit · MCP Python SDK (`mcp`) · pytest · Langfuse (optional, v6).
+**Stack:** Python 3.12 (uv) · LangGraph + LangChain (+ `langgraph-checkpoint-postgres` from v5-0) · Google Gemini API via `langchain-google-genai` (free tier) · PostgreSQL 19 (local Windows install) · SQLAlchemy 2 + psycopg 3 · Chroma (local, persistent) · sentence-transformers (embeddings + reranker, run locally on CPU) · rank-bm25 · Pydantic v2 + pydantic-settings · FastAPI + uvicorn · Streamlit · MCP Python SDK (`mcp`) · pytest · Langfuse (optional, v6).
 
 **Models (set in `.env`, never hard-coded):**
 - `LLM_MODEL=` current Gemini Flash model available on the free tier (check Google AI Studio)
@@ -275,15 +275,22 @@ handoff, respond_directly, refuse → END (fixed texts, no guardrail pass)
 ## 11. Memory and human approval
 
 **Built in v4:**
-- **Checkpointer:** `MemorySaver` (RAM). `thread_id` = conversation id; one graph per conversation. Memory is lost when the program ends.
+- **Checkpointer:** `MemorySaver` (RAM) in unit tests, `PostgresSaver` (v5-0, below) in the real programs. `thread_id` = conversation id; one graph per conversation.
 - **Short-term memory:** the whole message history of the thread is kept and sent to the desks (the receptionist sees only the last 4 chat messages).
 - **Cancel confirmation:** `cancel_order` (order desk) first checks read-only that the order can be cancelled, then calls `interrupt({"kind": "cancel_confirmation", ...})`. The program asks the customer; code (`is_yes`, a strict word list) turns the answer into `Command(resume={"confirmed": bool})`. Only `True` cancels. The model never sees the word list.
 - **Human approval:** `issue_refund` (or the refund inside `cancel_order`) writes a `pending_approval` row when `needs_human` is true. After the guardrail passes, the `human_approval` node calls `interrupt({"kind": "refund_approval", refund_id, customer_id, order_id, amount_paise, reason, method})`. Resume value: `Command(resume={"approved": True | False | None, "note": str})`; `None` = decide later (the id stays in `pending_approvals`). `resolve_refund` sets `approved` / `rejected` and `decided_by="human"`; amount and method never change. It is not an agent tool.
 - **Decision made elsewhere:** `scripts/approve_cli` changes the row only. At the customer's next message `check_decisions` tells them once.
 - **Handoff:** `create_handoff` writes a ticket. In v4 the summary is a template (category, sentiment, order id hint, problems, the customer's last words); no model call. The customer is told a human will reply.
 
+**Built in v5-0 (PostgresSaver):**
+- `swaad/agents/memory.py`: `postgres_saver()` opens a sync `PostgresSaver` from `DATABASE_URL` (no async psycopg, so no Windows event-loop problem). Its tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations`) live in the schema `swaad_checkpoints`, apart from our 7 tables; `seed_db` only drops tables in `Base.metadata`, so it never touches them (after a re-seed, old saved threads can point at refunds that no longer match: start a new thread).
+- Serializer: strict, with `STATE_TYPES` (`Intent`, `RefundDecision`) as the only custom types it will load. A new custom type in `SupportState` must be added there. This removes the LangGraph "Deserializing unregistered type" warning.
+- A paused graph survives a restart: a new program, new connection and new graph with the same `thread_id` can `Command(resume=...)`.
+- **New message on a paused thread** (`send_message`): paused on `refund_approval` -> first resume with "decide later" (row stays pending, id goes to `pending_approvals`), then handle the message; paused on `cancel_confirmation` -> the text is the answer (`is_yes`). Plain LangGraph would drop the pause and forget the refund id.
+- `graph_cli <customer_id> [thread_id]` continues an old thread; it refuses a thread saved for another customer.
+- `approve_cli` still only changes the refund row. It cannot find the thread of a refund (no `thread_id` column), so resuming by approval is v5-1.
+
 **Planned (not built yet):**
-- **v5-0:** `PostgresSaver` from `langgraph-checkpoint-postgres` (sync saver; on Windows avoid async psycopg, or set `asyncio.WindowsSelectorEventLoopPolicy()`), so the API and `approve_cli` can resume a paused graph; this needs a way to find the thread of a refund. Also test a new message on a paused thread.
 - Trim the history to the last 20 messages before LLM calls (do not cut between a tool call and its result).
 - Customer context: at the start of a conversation, a short summary (orders and refunds in the last 30 days, premium flag) in the receptionist's prompt.
 - The admin approves / rejects through the API (v5).

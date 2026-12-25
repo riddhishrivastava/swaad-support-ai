@@ -30,6 +30,24 @@
 | v4-6-approval | `swaad/approvals.py` (`resolve_refund`, `list_pending_approvals`), `swaad/agents/confirm.py` (`is_yes`, question), cancel `interrupt` inside the `cancel_order` tool (`build_tools(confirm_cancel=True)`, order desk only), graph nodes `check_decisions` + `human_approval`, `scripts/approve_cli.py`, `graph_cli` handles pauses + dev admin prompt, 3 new test files + 2 test edits; 588 tests pass | ddca4c1 |
 | v4-6b-retry | `LLM_MAX_ATTEMPTS = 7` in `swaad/llm.py` (503 / 429 retried for about 70 s per model call), fake-error tests in `tests/test_llm.py` | 2138a64 |
 | v4-7-wrapup | Docs, plus (since the second commit) a small code fix: SPEC sections 8, 11 and 16 match the code; flow.md, NOTES.md, bugs.md and CLAUDE.md updated; session numbers renamed (PostgresSaver = v5-0). Code fix: `swaad/llm.py` time limit per request and retries for dropped connections (see "Decisions in v4-7"), `tests/test_llm.py` rewritten for it. 609 tests pass. Tag v4 goes on the LAST v4-7 commit, after the real-Gemini checks | 1st: 04bf055 (docs); 2nd: (not committed yet, add the hash with the next commit) |
+| v5-0-postgres-memory | `uv add langgraph-checkpoint-postgres` (3.3.0, plus `psycopg-pool` 3.3.4), `swaad/agents/memory.py` (`postgres_saver`, `send_message`, `pending_interrupt`, `STATE_TYPES`), `scripts/graph_cli.py` uses PostgresSaver and takes an optional thread id, `tests/test_postgres_memory.py` (10 tests); 619 tests pass | (not committed yet) |
+
+## v5-0 results and decisions (PostgresSaver)
+
+- **After v5-0, `approve_cli` still only changes the refund row.** It cannot wake a paused graph: the refunds table has no `thread_id`, so no program can tell which thread a refund belongs to. The link and approval through the API are v5-1. The customer still hears the decision at their next message (`check_decisions`).
+- Package: `langgraph-checkpoint-postgres` 3.3.0 (+ `psycopg-pool` 3.3.4, pulled in by it). It is not in the SPEC section 3 list; you approved it in this session.
+- Saver tables are in the schema `swaad_checkpoints` (created by `postgres_saver()`; if the database user may not create it, the error says to run `GRANT CREATE ON DATABASE swaad TO swaad;` as the postgres user). `seed_db` cannot wipe them (it only drops tables in `Base.metadata`; a test checks that none of the 4 saver tables is in `Base.metadata`).
+- Allow-list finding: `saver.with_allowlist(...)` does nothing in LangGraph's default mode, so the saver gets `JsonPlusSerializer(allowed_msgpack_modules=STATE_TYPES)` (strict). The "Deserializing unregistered type ...Intent" warning is gone (test + control test). A new custom type in `SupportState` must be added to `STATE_TYPES`.
+- Paused thread + new message: `send_message` resumes a paused refund approval with "decide later" and then handles the message; a paused cancel confirmation takes the text as the answer. Without it LangGraph drops the pause and forgets the refund id (documented by a test).
+- Tests: restart test (pause, close saver and connection, new saver + new graph, same `thread_id`, approve: row `approved / human`), schema test, warning + control test, strict serializer test, 4 send_message tests (paused refund, decision announced once, paused cancel, no pause; MemorySaver, no Postgres), 1 test documenting plain LangGraph behaviour. The Postgres tests use a throw-away schema `swaad_checkpoints_test` (dropped after each test) and are skipped if Postgres is unreachable. Last full run: **619 passed, 0 skipped** (10 new, of which 4 need Postgres and all 4 ran).
+- `graph_cli <customer_id> [thread_id]`: continues an old thread; refuses a thread saved for another customer or an unknown thread id. NOT checked with real Gemini (daily quota used up today); the Postgres part is covered by the tests only.
+
+### Known limits of v5-0
+
+- Re-seeding the database leaves old checkpoints that point to refund ids that no longer match. Dev only: start a new thread (or `DROP SCHEMA swaad_checkpoints CASCADE;`).
+- Checkpoints grow forever (no cleanup). The history is not trimmed (still deferred).
+- `send_message` on a paused refund thread always means "decide later"; the admin can still decide through `approve_cli` (row) and the customer is told at the next message.
+- `graph_cli` with Postgres memory was not run by hand against real Gemini.
 
 ## Decisions in v4-7 (code fix, 25 Dec)
 
@@ -49,8 +67,7 @@
 
 ## Known limits of v4
 
-- Memory is RAM only: `approve_cli` cannot wake a paused graph, and the chat history is lost when the program ends. PostgresSaver = v5-0.
-- A new message sent to a thread that is still paused is untested (v5-0).
+- (v5-0: memory is now PostgreSQL and a new message on a paused thread is handled; see "v5-0 results". `approve_cli` still cannot wake a paused graph.)
 - After a human decision the guardrail still sees the refund as pending until a tool result shows the new status; a desk reply saying "approved" in that gap can fail and be retried.
 - Only the first pending refund of one message is shown to the admin; the others go to `pending_approvals`.
 - A retry cannot undo a write that already happened (the reply is redone only).

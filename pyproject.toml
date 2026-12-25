@@ -6,6 +6,7 @@ dependencies = [
     "chromadb>=1.5.9",
     "langchain>=1.7.0",
     "langchain-google-genai>=4.6.0",
+    "langgraph-checkpoint-postgres>=3.3.0",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
