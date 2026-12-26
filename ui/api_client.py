@@ -7,13 +7,14 @@ in heavy modules (`PendingItem`, `DecisionResult`) have small copies here, and a
 their fields match the backend.
 """
 
+from datetime import datetime
 from typing import Any, Literal, TypeVar
 
 import httpx
 from pydantic import BaseModel, StringConstraints, TypeAdapter, ValidationError
 
-from swaad.api.schemas import ChatResponse, CustomerItem, HandoffItem, ThreadResponse
-from ui.content import ERROR_TEXTS
+from swaad.api.schemas import ChatResponse, CustomerItem, HandoffItem, ThreadResponse, ThreadSummary
+from ui.content import CUSTOMER_BUSY_TEXT, CUSTOMER_ERROR_TEXT, ERROR_TEXTS
 
 API_URL = "http://127.0.0.1:8000"  # where `uvicorn swaad.api.main:app` listens (not a secret)
 READ_TIMEOUT = 10.0  # seconds, for the plain reads
@@ -77,6 +78,27 @@ def message_problem(text: str) -> str | None:
     if 1 <= len(text.strip()) <= MAX_MESSAGE_CHARS:
         return None
     return ERROR_TEXTS["bad_message"]
+
+
+def error_text_for(exc: ApiError, developer_view: bool) -> str:
+    """The sentence to show for a failed call. Developer view: the real text. Customer view: one plain
+    sentence (a busy chat has its own); the "message too long" sentence is already plain and stays."""
+    if developer_view or exc.text == ERROR_TEXTS["bad_message"]:
+        return exc.text
+    return CUSTOMER_BUSY_TEXT if exc.status == 409 else CUSTOMER_ERROR_TEXT
+
+
+def friendly_time(when: datetime, now: datetime | None = None) -> str:
+    """'Today 9:14 pm', 'Yesterday 9:14 am' or '12 Dec 9:14 pm', in the clock of `now` (default: this computer)."""
+    now = now or datetime.now().astimezone()
+    local = when.astimezone(now.tzinfo)
+    clock = f"{local.hour % 12 or 12}:{local:%M} {'am' if local.hour < 12 else 'pm'}"
+    days_ago = (now.date() - local.date()).days
+    if days_ago == 0:
+        return f"Today {clock}"
+    if days_ago == 1:
+        return f"Yesterday {clock}"
+    return f"{local.day} {local:%b} {clock}"
 
 
 def decision_text(outcome: DecisionResult) -> str:
@@ -149,6 +171,12 @@ class SupportApi:
         if thread_id is not None:
             body["thread_id"] = thread_id
         return self._call("POST", "/chat", ChatResponse, CHAT_TIMEOUT, json=body)
+
+    def threads(self, customer_id: str, limit: int = 20) -> list[ThreadSummary]:
+        """The customer's own conversations, newest first."""
+        return self._call(
+            "GET", "/threads", list[ThreadSummary], READ_TIMEOUT, params={"customer_id": customer_id, "limit": limit}
+        )
 
     def thread(self, thread_id: str, customer_id: str) -> ThreadResponse:
         return self._call(

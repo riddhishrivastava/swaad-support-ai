@@ -420,3 +420,129 @@ def test_a_paused_refund_is_approved_by_a_later_request_with_a_new_saver(
     saved = thread_messages(api, thread).json()  # request 3
     assert saved["messages"][-1]["text"] == APPROVED_TEXT
     assert the_refund(db_session).status == "approved"
+
+
+# ---- v7-8c: the conversation list and the cancel question of a saved chat -----------------------
+
+def thread_list(api: SimpleNamespace, customer: str = "C0007", **params: Any) -> Any:
+    return api.client.get("/threads", params={"customer_id": customer, **params})
+
+
+def test_the_list_has_the_customers_own_chats_newest_first_with_title_time_and_flag(api: SimpleNamespace) -> None:
+    api.lite.intents.extend([intent("small_talk"), intent("small_talk")])
+    first = chat(api, "hello there").json()["thread_id"]
+    second = chat(api, "  good   evening \n friend ").json()["thread_id"]
+    response = thread_list(api)
+    assert response.status_code == 200
+    rows = response.json()
+    assert [r["thread_id"] for r in rows] == [second, first]  # newest first
+    assert [r["title"] for r in rows] == ["good evening friend", "hello there"]
+    assert all(set(r) == {"thread_id", "title", "last_activity", "pending_approval"} for r in rows)
+    assert rows[0]["last_activity"] >= rows[1]["last_activity"] and rows[0]["pending_approval"] is False
+
+
+def test_the_list_never_shows_another_customers_chat(api: SimpleNamespace) -> None:
+    api.lite.intents.extend([intent("small_talk")] * 3)
+    mine = chat(api, "my secret question").json()["thread_id"]
+    theirs = chat(api, "ravi private text", customer="C0008").json()["thread_id"]
+    also_mine = chat(api, "second one").json()["thread_id"]
+    ours = thread_list(api, "C0007")
+    assert [r["thread_id"] for r in ours.json()] == [also_mine, mine]
+    assert theirs not in ours.text and "ravi private text" not in ours.text
+    other = thread_list(api, "C0008")
+    assert [r["thread_id"] for r in other.json()] == [theirs]
+    assert mine not in other.text and "my secret question" not in other.text
+
+
+def test_an_unknown_customer_gets_an_empty_list_and_the_id_is_cleaned(api: SimpleNamespace) -> None:
+    api.lite.intents.append(intent("small_talk"))
+    chat(api, "hi")
+    unknown = thread_list(api, "C9999")
+    assert (unknown.status_code, unknown.json()) == (200, [])
+    assert len(thread_list(api, "  c0007 ").json()) == 1  # same cleaning as the other routes
+
+
+def test_the_list_limit_and_its_bounds(api: SimpleNamespace) -> None:
+    api.lite.intents.extend([intent("small_talk")] * 3)
+    ids = [chat(api, f"question {n}").json()["thread_id"] for n in range(3)]
+    assert [r["thread_id"] for r in thread_list(api, limit=2).json()] == [ids[2], ids[1]]
+    assert thread_list(api, limit=0).status_code == 422 and thread_list(api, limit=51).status_code == 422
+    assert thread_list(api, "").status_code == 422
+
+
+def test_a_chat_without_the_customers_message_or_without_a_customer_is_not_listed(api: SimpleNamespace) -> None:
+    """Two saved chats made by hand: one of C0007 with no customer message, one with no customer at all.
+    (`channel_versions` must name the channels, or the saver does not load their values.)"""
+    from langchain_core.messages import HumanMessage
+
+    for thread, values in (
+        ("api-nomessage", {"customer_id": "C0007", "messages": [AIMessage(content="hello")]}),
+        ("api-nobody000", {"messages": [HumanMessage(content="who am i")]}),
+    ):
+        versions = {name: "1" for name in values}
+        api.saver.put(
+            {"configurable": {"thread_id": thread, "checkpoint_ns": ""}},
+            {"v": 1, "id": "1", "ts": "2026-12-26T09:14:00+00:00", "channel_values": values,
+             "channel_versions": versions, "versions_seen": {}, "pending_sends": []},
+            {"source": "input", "step": 0, "parents": {}}, versions,
+        )
+    api.lite.intents.append(intent("small_talk"))
+    real = chat(api, "a real chat").json()["thread_id"]
+    assert [r["thread_id"] for r in thread_list(api).json()] == [real]
+
+
+def test_the_list_marks_a_chat_that_waits_for_a_refund_review(api: SimpleNamespace, db_session: Session) -> None:
+    thread = paused_refund_thread(api, db_session)
+    assert thread_list(api).json()[0] == {
+        **thread_list(api).json()[0], "thread_id": thread, "pending_approval": True,
+    }
+    assert thread_list(api, "C0008").json() == []  # the other customer sees nothing of it
+
+
+def test_the_list_reads_only_a_bounded_number_of_saved_steps(api: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Older chats beyond the scan are not listed (a known limit); the bound is passed to the saver."""
+    asked: list[int | None] = []
+    real_list = api.saver.list
+
+    def spy(config: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs.get("limit"))
+        return real_list(config, **kwargs)
+
+    monkeypatch.setattr(api.saver, "list", spy)
+    thread_list(api)
+    assert asked == [main.THREAD_LIST_SCAN] and 1 <= main.THREAD_LIST_SCAN <= 500
+
+
+def test_the_list_needs_no_gemini_key(api: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_key(kind: str = "main") -> None:
+        raise MissingApiKeyError("GOOGLE_API_KEY is not set")
+
+    monkeypatch.setattr(main, "get_llm", no_key)
+    assert thread_list(api).status_code == 200
+
+
+def test_titles_are_one_line_and_trimmed() -> None:
+    assert main.thread_title("  a\n b\t c ") == "a b c"
+    assert main.thread_title("x" * 40) == "x" * 40
+    assert main.thread_title("y" * 41) == "y" * 40 + "…"
+
+
+def test_a_saved_chat_that_waits_for_a_yes_gives_the_same_question_as_the_chat_did(
+    api: SimpleNamespace, db_session: Session
+) -> None:
+    api.lite.intents.append(intent("cancel"))
+    api.llm.script.extend([tool_call("cancel_order", order_id="O100233")])
+    first = chat(api, "cancel O100233").json()
+    assert first["reply"] == CANCEL_QUESTION
+    saved = thread_messages(api, first["thread_id"]).json()
+    assert saved["awaiting_confirmation"] is True and saved["question"] == first["reply"]
+    assert CANCEL_QUESTION not in [m["text"] for m in saved["messages"]]  # it is not a saved message
+
+
+def test_there_is_no_question_unless_the_chat_waits_for_a_yes(api: SimpleNamespace, db_session: Session) -> None:
+    api.lite.intents.append(intent("small_talk"))
+    plain = chat(api, "hi").json()["thread_id"]
+    assert thread_messages(api, plain).json()["question"] is None
+    paused = paused_refund_thread(api, db_session)
+    saved = thread_messages(api, paused).json()
+    assert saved["pending_approval"] is True and saved["question"] is None
