@@ -150,7 +150,7 @@ Not built, on purpose: refund over MCP (`issue_refund`) is not built. `cancel_or
 |---|---|---|
 | Unit and integration tests | 832 locally; 824 run on CI, 8 need PostgreSQL or the Chroma index | Rules, tools, graph, API, UI client, MCP server. |
 | Scripted conversation eval | 30/30 pass, 0 wrong refunds, 10/10 attack cases blocked | Tests the rules and guardrails. Does NOT measure model accuracy. |
-| Real-model eval (`--real`) | **Not run yet** | 6 cases, built but has NOT been run yet. |
+| Real-model eval (`--real`) | **Run once (27 Dec 2026)** | 6 single-turn cases on `gemini-3.5-flash-lite`: routing 6/6, reply rules 6/6 (forbidden text only). A small sample, not a benchmark. Reply quality is not measured. |
 | RAG retrieval eval (17 questions) | hit@4 100%; MRR 0.941 with the service filter, 0.892 without | Small and tuned on the same 17 questions (see below). |
 
 **Scripted eval.** 30 scripted conversations (15 smoke + 15 more). The two model calls are replaced by a script; the graph, tools, rules and guardrails are the real code. It tests the rules and guardrails: 30/30 pass, 0 wrong refunds, 10/10 attack cases blocked. It does NOT measure model accuracy, routing accuracy or reply quality. Attack cases make the fake model misbehave (prompt injection, another customer's order, an inflated amount, refund abuse) and pass only if the code stops it. Run it with:
@@ -159,11 +159,10 @@ uv run python -m evals.run --suite full
 ```
 It exits with code 1 if anything is red. `--suite smoke` runs the first 15. Results are saved in `evals/results/`.
 
-**Real-model eval.** `--real` (6 cases) is built but has NOT been run yet. It would measure routing accuracy and reply rules on a tiny sample, so it could not be quoted as a benchmark anyway. It spends the Gemini free-tier quota (about 20 requests a day per model) and is run by hand with `--yes`.
-
+**Real-model eval.** `--real` (6 cases) was run once on 27 December 2026 on `gemini-3.5-flash-lite`: routing 6/6 and reply rules 6/6 (forbidden text only). It is a small sample of single-turn cases, not a benchmark, and reply quality is not measured. It spends the Gemini free-tier quota (about 20 requests a day per model) and is run by hand with `--yes`.
 **RAG eval.** 17 questions over 12 help documents (49 chunks), top 4 results. Plain vector search: hit@4 17/17, rank-1 14/17, MRR 0.887. With the service filter (applied to the 9 questions that name a service): rank-1 15/17, MRR 0.941. After the help docs were edited (49 chunks) the figures were re-run: 0.941 filtered, 0.892 unfiltered; those are the ones in the table. Hybrid search and the cross-encoder reranker were tried and scored lower, so they are built but off by default. All the settings were tuned on the same 17 questions, so these numbers are optimistic. Run it with `uv run python -m scripts.eval_rag` (needs the index).
 
-**CI.** `.github/workflows/ci.yml` runs `pytest -m "not needs_postgres and not needs_models"` on Ubuntu with no secrets. It has not run on GitHub yet.
+**CI.** `.github/workflows/ci.yml` runs `pytest -m "not needs_postgres and not needs_models"` on Ubuntu with no secrets. It runs on every push and pull request and has passed on GitHub: 824 passed, 8 deselected in about a minute (the 8 deselected tests need PostgreSQL or model downloads and run locally).
 
 ## What is real and what is fake
 
@@ -184,7 +183,7 @@ The Gemini free tier allows about 20 requests a day per model, and one chat mess
 3. Guardrails are word and number checks on the reply, not a meaning check. An amount is accepted if it appears anywhere in that customer's tool results; there is no timeline check ("within 5-7 days"); long policy answers (over 80 words) are retried.
 4. A retried reply cannot undo a write that already happened, and if a model call fails midway, retyping the message adds it twice.
 5. Reloading the browser page loses the shown chat, but it is still saved: reopen it from "Your conversations" in the sidebar (the list reads only the newest 500 saved steps, so very old chats are not listed). Handoff tickets cannot be closed from the UI.
-6. The 17-question RAG eval is small and was used for tuning; the 6-case real-model eval has not been run.
+6. The 17-question RAG eval is small and was used for tuning; the 6-case real-model eval ran once on 27 December (routing 6/6, reply rules 6/6) and is a small sample, not a benchmark.
 7. Only the first pending refund of one message is shown to the admin; there is no wallet balance; racing refunds are not locked in the database.
 8. Query rewriting, trimming long chats and a "decision note" column were deferred. The full lists are in [NOTES.md](NOTES.md) under each version's "Known limits".
 

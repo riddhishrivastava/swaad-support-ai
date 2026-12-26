@@ -408,7 +408,7 @@ Tags: `order_status`, `late_delivery`, `missing_item`, `cancel`, `policy`, `hand
 | v4 | Multi-agent graph, guardrails, human approval, memory | 8, 10, 11 |
 | v5 | v5-0 PostgresSaver memory first, then conversation evals, FastAPI, Streamlit UI | 11 (memory), 12, 13, 15 |
 | v6 | MCP server (read-only tools first: v6-0a docs, v6-0b server, v6-0c hand test with a real client, v6-1 `issue_refund`). **Langfuse tracing: cut** (needs a cloud account, or Docker for self-hosting; it would send data to an outside service; the `trace` field already shows each step). **`cancel_order` over MCP: cut** (section 14). | 14 |
-| v7 | README (problem, architecture, eval results, how to run locally, demo video), push to GitHub. **GitHub Actions running pytest moved here** (only after the push; a trimmed run that skips the tests needing Postgres or the embedding models) | — |
+| v7 | README (problem, architecture, eval results, how to run locally; the demo video was dropped, `docs/demo-script.md` is a written walkthrough), push to GitHub. **GitHub Actions running pytest moved here** (only after the push; a trimmed run that skips the tests needing Postgres or the embedding models) | — |
 
 ---
 

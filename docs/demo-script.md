@@ -30,5 +30,5 @@ Before you start: `uv run python -m scripts.seed_db` so the example orders are f
 
 - The 1:55 part needs a refund that is already `pending_approval`. Check with `uv run python -m scripts.approve_cli list`. If none exists, either create one in the chat before the demo (extra requests) or cut that part and add its 15 seconds to the eval scene.
 - Do not say the system is "in production", "used by customers" or "secure". Say what the repo shows: tested, local, synthetic.
-- Do not say the `--real` eval was run. It was not.
+- If asked about the `--real` eval: it ran once on 27 December on 6 cases (routing 6/6, reply rules 6/6, forbidden text only). Say it is a small sample, not a benchmark, and that reply quality was not measured.
 - Keep each spoken line under 15 words per sentence so it is easy to follow.

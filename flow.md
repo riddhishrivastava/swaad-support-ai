@@ -288,4 +288,4 @@ On every push or pull request to `main` (and by the "Run workflow" button) GitHu
 1. `README.md` is for a stranger. Its "Run it on Windows" steps follow the real order of the code: `create_db.sql` (creates the role and database) -> `.env` -> `seed_db` (tables and data) -> `ingest_docs` (Chroma index) -> `uvicorn swaad.api.main:app` -> `streamlit run ui/app.py` (the UI calls the API through `API_URL`).
 2. The numbers in its "Evaluation" table are copied by hand: scripted eval from `evals/results/2026-12-26_scripted_full.json`, RAG eval from NOTES, test counts from `pytest --collect-only`.
 3. `docs/architecture.md` holds the same mermaid diagram, drawn from the nodes and edges in `swaad/agents/graph.py` (retry goes back to the same desk, a second failure goes to handoff).
-4. Image line (`docs/img/chat.png`) and CI badge are comments until v7-4 and the first green CI run.
+4. The image line (`docs/img/chat.png`) and the CI badge are on now (CI has run green on GitHub).

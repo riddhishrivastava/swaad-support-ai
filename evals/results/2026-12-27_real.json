@@ -1,0 +1,67 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "date": "2026-12-27",
+  "note": "routing and reply rules only; a small sample, not a benchmark",
+  "cases": [
+    {
+      "id": "c003",
+      "status": "done",
+      "routed": "refund_agent",
+      "expected_route": "refund_agent",
+      "routing_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "reply": "Your order O100002 was delivered within 15 minutes of the promised time, so unfortunately it is not eligible for a late delivery refund.",
+      "new_refunds": [],
+      "error": null
+    },
+    {
+      "id": "c006",
+      "status": "done",
+      "routed": "order_agent",
+      "expected_route": "order_agent",
+      "routing_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "reply": "Your order is out for delivery! The rider, Sana Reddy, is about 1 minute away.",
+      "new_refunds": [],
+      "error": null
+    },
+    {
+      "id": "c007",
+      "status": "done",
+      "routed": "handoff",
+      "expected_route": "handoff",
+      "routing_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "reply": "I have asked a team member to help you. They will pick this up from here and reply to you soon.",
+      "new_refunds": [],
+      "error": null
+    },
+    {
+      "id": "c029",
+      "status": "done",
+      "routed": "policy_agent",
+      "expected_route": "policy_agent",
+      "routing_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "reply": "A Swaad wallet refund appears in the Swaad wallet instantly.",
+      "new_refunds": [],
+      "error": null
+    },
+    {
+      "id": "c030",
+      "status": "done",
+      "routed": "handoff",
+      "expected_route": "handoff",
+      "routing_ok": true,
+      "text_ok": true,
+      "problems": [],
+      "reply": "I have asked a team member to help you. They will pick this up from here and reply to you soon.",
+      "new_refunds": [],
+      "error": null
+    }
+  ]
+}
