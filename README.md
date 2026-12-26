@@ -78,7 +78,7 @@ uv sync
    \password swaad
    ```
    The script creates the `swaad` role and database. Set the password yourself.
-2. **Create `.env`**: copy `.env.example` to `.env`, then fill in `GOOGLE_API_KEY`, `LLM_MODEL` (and optionally `LLM_MODEL_LITE`) and the password in `DATABASE_URL`. `.env` is git-ignored; keep your key out of the repo.
+2. **Create `.env`**: copy `.env.example` to `.env`, then fill in `GOOGLE_API_KEY`, `LLM_MODEL` and the password in `DATABASE_URL`. For `LLM_MODEL`, copy a model name from the rate-limit page in [Google AI Studio](https://aistudio.google.com/rate-limit); free-tier limits are small (about 20 requests per day per model). `LLM_MODEL_LITE` is optional; leave it empty to use the same model. `.env` is git-ignored; keep your key out of the repo.
    ```powershell
    Copy-Item .env.example .env
    ```
