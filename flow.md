@@ -282,3 +282,10 @@ On every push or pull request to `main` (and by the "Run workflow" button) GitHu
 2. `uv sync --frozen` installs exactly what `uv.lock` says; Python 3.12.
 3. `pytest -m "not needs_postgres and not needs_models"` runs 824 tests. The 8 tests marked `needs_postgres` (6) or `needs_models` (2) are deselected and stay on the laptop. `DATABASE_URL` is a dummy: no selected test connects to it.
 4. Red = a rule or a guardrail broke (shown in v7-2 by setting the refund cap to 99999999: 39 tests failed).
+
+## 20. README and diagram (v7-3, docs only)
+
+1. `README.md` is for a stranger. Its "Run it on Windows" steps follow the real order of the code: `create_db.sql` (creates the role and database) -> `.env` -> `seed_db` (tables and data) -> `ingest_docs` (Chroma index) -> `uvicorn swaad.api.main:app` -> `streamlit run ui/app.py` (the UI calls the API through `API_URL`).
+2. The numbers in its "Evaluation" table are copied by hand: scripted eval from `evals/results/2026-12-26_scripted_full.json`, RAG eval from NOTES, test counts from `pytest --collect-only`.
+3. `docs/architecture.md` holds the same mermaid diagram, drawn from the nodes and edges in `swaad/agents/graph.py` (retry goes back to the same desk, a second failure goes to handoff).
+4. Image line (`docs/img/chat.png`) and CI badge are comments until v7-4 and the first green CI run.
