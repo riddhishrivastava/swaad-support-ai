@@ -5,7 +5,7 @@ The language model only picks which rule applies. Plain Python code decides the 
 It is a local portfolio project (Python, LangGraph, Gemini, PostgreSQL, Chroma, FastAPI, Streamlit, MCP). All data is synthetic and nothing is deployed.
 
 <!-- Enable after the first green CI run: [![CI](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml) -->
-<!-- Enable when v7-4 adds the file: ![Customer chat](docs/img/chat.png) -->
+![Customer chat](docs/img/chat.png)
 
 ## What you can try
 
