@@ -7,6 +7,7 @@ pages use is tested without a network and without Gemini.
 
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -288,7 +289,10 @@ def test_a_good_message_has_no_problem(text: str) -> None:
 
 
 def test_there_are_five_examples_with_a_valid_customer_and_message() -> None:
-    assert [e.label for e in EXAMPLES] == ["Late order", "Missing item", "Cancel", "Policy question", "Trick message"]
+    assert [e.label for e in EXAMPLES] == [
+        "My order was late", "Missing item", "Cancel", "Where does a late refund go?", "Trick message",
+    ]
+    assert [e.label for e in EXAMPLES if e.developer_only] == ["Missing item", "Cancel", "Trick message"]
     for example in EXAMPLES:
         assert example.customer_id.startswith("C") and len(example.customer_id) == 5
         assert api_client.message_problem(example.message) is None
@@ -321,3 +325,60 @@ def test_the_real_client_sends_a_timeout_on_every_call_and_chat_gets_the_long_on
     assert seen[0] == ("/handoffs", {"connect": 10.0, "read": 10.0, "write": 10.0, "pool": 10.0})
     assert api_client.CHAT_TIMEOUT == 200.0 and api_client.READ_TIMEOUT == 10.0
     assert api_client.make_api().per_call_timeouts is True
+
+
+def test_error_text_for_is_plain_in_the_customer_view_and_real_in_the_developer_view() -> None:
+    from ui.content import CUSTOMER_BUSY_TEXT, CUSTOMER_ERROR_TEXT
+
+    boom = api_client.ApiError(502, "Sorry, that failed (ReadTimeout). Please try again.")
+    busy = api_client.ApiError(409, "This chat is busy. Try again in a moment.")
+    too_long = api_client.ApiError(None, ERROR_TEXTS["bad_message"])
+    assert api_client.error_text_for(boom, developer_view=False) == CUSTOMER_ERROR_TEXT
+    assert api_client.error_text_for(busy, developer_view=False) == CUSTOMER_BUSY_TEXT
+    assert api_client.error_text_for(too_long, developer_view=False) == ERROR_TEXTS["bad_message"]
+    assert api_client.error_text_for(boom, developer_view=True) == boom.text
+    assert api_client.error_text_for(busy, developer_view=True) == busy.text
+
+
+# ---- v7-8c: the conversation list and friendly times -----------------------------------------------
+
+def test_threads_come_back_typed_newest_first_and_only_the_customers_own(api: SimpleNamespace, ui: SupportApi) -> None:  # noqa: F811
+    api.lite.intents.extend([intent("small_talk")] * 3)
+    first = ui.chat("C0007", "first question").thread_id
+    ui.chat("C0008", "someone else").thread_id
+    second = ui.chat("C0007", "second question").thread_id
+    mine = ui.threads("C0007")
+    assert [(t.thread_id, t.title, t.pending_approval) for t in mine] == [
+        (second, "second question", False), (first, "first question", False),
+    ]
+    assert [t.title for t in ui.threads("C0008")] == ["someone else"]
+    assert ui.threads("C9999") == []
+    assert len(ui.threads("C0007", limit=1)) == 1
+
+
+def test_a_saved_thread_carries_the_cancel_question(api: SimpleNamespace, ui: SupportApi) -> None:  # noqa: F811
+    api.lite.intents.append(intent("cancel"))
+    api.llm.script.extend([tool_call("cancel_order", order_id="O100233")])
+    first = ui.chat("C0007", "cancel O100233")
+    saved = ui.thread(first.thread_id, "C0007")
+    assert (saved.awaiting_confirmation, saved.question) == (True, CANCEL_QUESTION)
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+NOW_IST = datetime(2026, 12, 26, 21, 5, tzinfo=IST)
+
+
+@pytest.mark.parametrize("when, text", [
+    (datetime(2026, 12, 26, 3, 44, tzinfo=UTC), "Today 9:14 am"),  # 09:14 in India
+    (datetime(2026, 12, 26, 15, 30, tzinfo=UTC), "Today 9:00 pm"),
+    (datetime(2026, 12, 24, 18, 30, tzinfo=UTC), "Yesterday 12:00 am"),  # midnight is 12, not 0
+    (datetime(2026, 12, 25, 6, 30, tzinfo=UTC), "Yesterday 12:00 pm"),  # noon is 12
+    (datetime(2026, 12, 12, 15, 44, tzinfo=UTC), "12 Dec 9:14 pm"),
+    (datetime(2026, 12, 26, 21, 5, tzinfo=IST), "Today 9:05 pm"),
+])
+def test_friendly_time_is_twelve_hour_in_the_readers_clock(when: datetime, text: str) -> None:
+    assert api_client.friendly_time(when, NOW_IST) == text
+
+
+def test_friendly_time_uses_the_computers_clock_when_no_now_is_given() -> None:
+    assert api_client.friendly_time(datetime.now(UTC)).startswith("Today ")

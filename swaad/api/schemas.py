@@ -45,6 +45,16 @@ class ThreadResponse(BaseModel):
     trace: list[TraceEvent]  # the whole chat
     pending_approval: bool
     awaiting_confirmation: bool
+    question: str | None = None  # the cancel question while `awaiting_confirmation` (it is not a saved message)
+
+
+class ThreadSummary(BaseModel):
+    """One row of a customer's conversation list (v7-8c). Never holds another customer's thread."""
+
+    thread_id: str
+    title: str  # the customer's first message, trimmed
+    last_activity: datetime  # UTC, from the latest saved step
+    pending_approval: bool  # a refund of this chat waits for a person
 
 
 class ApprovalRequest(BaseModel):

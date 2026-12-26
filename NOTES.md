@@ -48,6 +48,10 @@
 | v7-4a-screenshot | `docs/img/chat.png` and the image line in README | 4cf1ce0 |
 | v7-6-career-docs | `docs/private/resume-bullets.md` and `docs/private/interview-answers.md` (git-ignored), `docs/demo-script.md` (public, 2:30 script). Docs only: no change to `swaad/`, no `uv add`, no Gemini. See "v7-6 results" | 8624c2f |
 | v7-4c-ci-badge | CI badge turned on in README | a0eff7a (branch `work-v7b`, PR #2) |
+| v7-8-customer-view | UI only, no change in `swaad/`: the page is a customer view by default (chat only); the sidebar switch "Developer view" (off by default, `st.session_state.developer_view`) adds the Agent activity panel, the Admin page and the trick-message button. `views_for()` in `ui/content.py`, dropdown renamed "Sign in as (demo)" with a not-real-authentication caption; 837 tests pass (832 + 5 new, 6 changed); README, flow.md and `docs/demo-script.md` updated | not committed yet |
+| v7-8b-customer-chat | UI only, no change in `swaad/`: customer view has no dropdown (fixed `DEMO_CUSTOMER_ID` = C0007, kept in `active_customer_id`), static greeting, 2 "Suggested questions" (Missing item, Cancel, Trick are Developer-only), plain error sentences in the customer view (`error_text_for`, busy chat has its own), new `PENDING_NOTICE`; the dropdown "Demo customer (developer only)" is in the Developer view; 855 tests pass (837 + 18 new) | not committed yet |
+| v7-8c-1-conversations | `GET /threads?customer_id=&limit=` (`swaad/api/main.py`: `own_thread_rows`, `thread_title`, `question_text`; `ThreadSummary`; `ThreadResponse.question`), UI list "Your conversations" (`load_thread`, `refresh_conversations`, `friendly_time`), no new table, nothing in the graph, tools, rules, guardrails or memory schema; 885 tests pass (855 + 30 new). | not committed yet |
+| v7-8c-2-polish | Customer view only: spinner "Thinking…", input placeholder "Ask about an order, a refund or our policies", one suggested question per row, "Check for an update"; `views_for` carries `waiting_text`, `input_placeholder`, `suggestions_in_grid`; README seed line says 1000 orders (999 random + O100231; confirmed in `scripts/seed_db.py`); demo-script optional beat "open an earlier conversation"; SPEC section 12 and 13 updated; 889 tests pass (885 + 4 new, 4 changed in place) | not committed yet |
 | v7-4d-readme-llm-model | README says where to get `LLM_MODEL` | 1a42e59 (branch `work-v7b`, PR #2) |
 
 ## v7 results (summary, 26 Dec 2026)
@@ -206,7 +210,7 @@ Then run `/mcp` to see the 5 tools. In the VS Code panel, reload the window firs
 
 ## v5-4 results and decisions (the Streamlit UI)
 
-- **Run:** terminal 1 `uv run uvicorn swaad.api.main:app`, terminal 2 `uv run streamlit run ui/app.py` (http://localhost:8501). The page "Admin" is in the sidebar.
+- **Run:** terminal 1 `uv run uvicorn swaad.api.main:app`, terminal 2 `uv run streamlit run ui/app.py` (http://localhost:8501). The page "Admin" shows in the sidebar menu only when "Developer view" is on (v7-8).
 - **Structure:** logic in plain Python (`ui/api_client.py`, `ui/content.py`), two thin page files. The UI layer does not import langgraph, sqlalchemy or the models (a test runs a fresh Python and checks `sys.modules`); so `PendingItem` and `DecisionResult` are small copies of the backend models, with a test that compares their fields.
 - **Your answers to the plan:** `GET /customers` (id, name, city, premium; no phone or email; no key needed); AppTest yes (16 tests, kept: they were not flaky, 3 runs); httpx is a normal dependency (you ran the `uv add`s; the duplicate dev entry in `pyproject.toml` was left on purpose); no "no key" step in the validation.
 - **Why httpx:** FastAPI's `TestClient` is an httpx client, so `SupportApi` takes either one and the tests run the same code as the pages.
@@ -226,6 +230,9 @@ Then run `/mcp` to see the 5 tools. In the VS Code panel, reload the window firs
 - Controls are not disabled while a request runs (the plan said they would be). Streamlit runs one script at a time per session; a click during a 20 s answer waits or restarts the run.
 - The trace panel shows the events of the chat as the UI saw them; after "Check for update" it shows the whole saved trace.
 - Handoffs cannot be closed from the UI (no route for it). The admin pages have no login.
+- **v7-8c-1:** the conversation list reads only the newest 500 saved steps (older chats are not listed). `GET /threads` trusts the `customer_id` it is given (the demo trust model: anyone who knows an id can list those chats). The list is built by reading saved states, so it needs the checkpoint tables; it needs no Gemini key. After a reload the tab starts again as C0007 with an empty chat. Measured on the local database: 43 saved steps, 0.23 to 0.49 s per request (most of it opening the connection); larger windows were NOT measured.
+- **v7-8b:** the customer view has only 2 suggested questions (the others need other customers' orders). The customer view hides error details but the API still sends them to the browser. The greeting is not part of the saved chat. After a reload the tab goes back to C0007.
+- **v7-8:** the "Developer view" switch only hides things in the page. The API still sends the trace (agent names, tool names) to the browser on every call, and the Admin routes are still open. It is a looks switch, not a protection. `docs/img/chat.png` was taken before the switch and may still show the activity panel.
 - The 200 customers are one long dropdown (searchable by typing).
 - Example pairs depend on the seed; the cancel example works once (the order is cancelled afterwards; reseed to repeat).
 
