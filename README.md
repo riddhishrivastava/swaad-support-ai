@@ -4,7 +4,7 @@ A customer support system for "Swaad", a fictional Indian food and grocery deliv
 The language model only picks which rule applies. Plain Python code decides the refund amount, and every reply goes through a code-only guardrail check.
 It is a local portfolio project (Python, LangGraph, Gemini, PostgreSQL, Chroma, FastAPI, Streamlit, MCP). All data is synthetic and nothing is deployed.
 
-<!-- Enable after the first green CI run: [![CI](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml) -->
+[![CI](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml)
 ![Customer chat](docs/img/chat.png)
 
 ## What you can try
