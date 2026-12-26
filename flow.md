@@ -226,17 +226,24 @@ Every route opens ONE session and ONE saver (`resources()`), and closes them at 
 3. `POST /approvals/{thread_id}`: find this thread's `pending_approval` refunds (none = 404; more than one and no `refund_id` = 409) -> the thread's lock (busy = 409) -> `decide_refund` (wakes the paused chat with no model call, or changes only the row) -> `DecisionOutcome`.
 4. `GET /approvals`, `GET /handoffs`, `GET /health`: plain reads, no model, no key.
 
-## 15. The scripted conversation eval (`evals/`, v5-3)
+## 15. The conversation eval (`evals/`, v5-3 scripted, v5-5 more cases and `--real`)
 
 Run with `uv run python -m evals.run --suite smoke`.
 1. `main` reads `--suite` and `--limit`, `load_cases` reads `evals/conversations.jsonl` (a bad line gives its line number) and `select_suite` picks the cases (smoke = cases marked smoke; full = all).
 2. `build_template` makes one in-memory SQLite database: tables, then `generate_seed_data(EVAL_NOW)` (fixed seed, fixed time).
-3. For each case `run_case` takes a private copy (`open_case_database`), adds `prior_refunds` if the case asks, and notes which refund and handoff rows already exist.
+3. For each case `run_case` calls `observe_case`: a private copy (`open_case_database`), then `apply_setup` (v5-5: `setup.delay_seconds` moves a delivery time, `prior_refunds` adds earlier refunds); it notes which refund and handoff rows already exist. A case with `help_docs` patches `search_help_docs` for that case only (`help_docs_for`), so no Chroma is needed.
 4. `build_models` turns the case into one scripted desk model (`ScriptedChatModel`: tool calls and replies in order, all turns) and one scripted receptionist (the intents in order).
 5. `build_graph` (the real graph, the real tools, `now_fn` = EVAL_NOW, a `MemorySaver`) gets each `say` through `send_message`. A tool the fake model calls with wrong or extra arguments goes through the same schema, ownership and rules as in real life.
-6. After the last turn: the new refund rows, new handoff rows, the last node in the trace and the joined replies become an `Observed`. `judge_case` compares it with `expect` (refund = exactly the expected row or none; handoff both ways; agent; forbidden and required text).
+6. After the last turn: the new refund rows (with their method), new handoff rows, the last node and the FIRST routed node in the trace, and the joined replies become an `Observed`. `judge_case` compares it with `expect` (refund = exactly the expected row or none; handoff both ways; agent; forbidden and required text).
 7. Any exception (also a script that is too short) turns that one case red (`CaseResult.crashed`, class name only); the run goes on.
-8. `summarize` makes the `Scorecard`, `format_scorecard` prints it (routing accuracy and reply quality are shown as "real model only"), `write_results` saves the JSON, the exit code is 0 for green and 1 for red.
+8. `summarize` makes the `Scorecard`, `format_scorecard` prints it (routing accuracy and reply quality are shown as "real model only"), `write_results` saves the JSON (`_scripted.json` for smoke, `_scripted_full.json` for full), the exit code is 0 for green and 1 for red.
+
+`--real` (v5-5, `evals/real.py`; the models are real Gemini, everything else is the same):
+9. `real_main` takes the cases tagged `real_ok`, reads every earlier `*_real.json` (unless `--again`) and drops the cases already finished; `--limit N` keeps the first N of the rest.
+10. It prints the plan and the ESTIMATE of requests (1 per message + the scripted desk steps). Above `--max-requests` it refuses; without `--yes` it stops here (exit 2). Nothing has called a model so far.
+11. With `--yes`, per case: wait `--delay` seconds (not before the first), `models_for(case)` (the real `get_llm("main")` and `get_llm("lite")`, built once), then `observe_case` with only `say` (the script is ignored), then `judge_real` (routing = first routed node against `route()` of the scripted intent; reply rules = `must_not_contain`).
+12. After EVERY case `save_progress` rewrites `YYYY-MM-DD_real.json`. A missing key prints one clear line and stops (exit 2). A daily-quota 429 (`classify_error`) stops the loop at once (exit 2); any other exception saves the case as `error` (class name only) and goes on.
+13. At the end the scorecard (cases finished, routing accuracy, reply rules, "reply quality: not measured", "a small sample, not a benchmark") is printed; exit 1 if a finished case was judged wrong, 2 if the run was stopped or a case errored, else 0.
 
 ## 16. The UI (`ui/`, v5-4)
 

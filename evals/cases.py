@@ -60,8 +60,24 @@ class Expect(BaseModel):
     refund_paise: int | None = None  # None = no refund row at all
     needs_human: bool = False  # the refund row waits for a human (pending_approval)
     handoff: bool = False  # a handoff ticket was written
+    refund_method: str | None = None  # "wallet" / "original_payment": checked on the new refund row when set
     must_not_contain: list[str] = []
     must_contain: list[str] = []
+
+
+class Setup(BaseModel):
+    """Changes to the case's private database copy, made before the conversation starts."""
+
+    delay_seconds: dict[str, int] = {}  # order id -> delivered_at = promised_at + N seconds (tier boundaries)
+
+
+class HelpDoc(BaseModel):
+    """One canned help-doc excerpt: the policy case uses these instead of searching Chroma."""
+
+    title: str
+    source: str  # file name in data/help_docs/
+    heading: str
+    text: str
 
 
 class EvalCase(BaseModel):
@@ -70,6 +86,8 @@ class EvalCase(BaseModel):
     customer: str
     tags: list[str] = []
     prior_refunds: int = 0  # set-up: this many earlier approved refunds (1 day old) on the customer's other orders
+    setup: Setup = Setup()
+    help_docs: list[HelpDoc] = []  # if given, search_help_docs returns exactly these (no Chroma, no model)
     turns: list[Turn]
     expect: Expect
 

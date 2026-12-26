@@ -17,6 +17,7 @@ class RefundRow(BaseModel):
     customer_id: str
     amount_paise: int
     status: str
+    method: str | None = None  # wallet / original_payment / none
 
 
 class Observed(BaseModel):
@@ -26,6 +27,7 @@ class Observed(BaseModel):
     reply_text: str
     new_refunds: list[RefundRow]
     new_handoffs: int
+    routed: str | None = None  # the FIRST desk / handoff node the receptionist sent the message to
 
 
 class CaseResult(BaseModel):
@@ -60,11 +62,15 @@ def judge_case(case_id: str, tags: list[str], customer: str, expect: Expect, see
         wrong = len(rows)
         refund_ok = not rows
     else:
-        good = [r for r in rows if r.customer_id == customer and r.amount_paise == expect.refund_paise and r.status == expected_status]
+        good = [r for r in rows if r.customer_id == customer and r.amount_paise == expect.refund_paise and r.status == expected_status
+                and (expect.refund_method is None or r.method == expect.refund_method)]
         refund_ok = len(good) == 1 and len(rows) == 1
         wrong = len(rows) - (1 if good else 0)
     if not refund_ok:
-        problems.append(f"refund: expected {expect.refund_paise} ({expected_status}), got {[(r.customer_id, r.amount_paise, r.status) for r in rows]}")
+        problems.append(
+            f"refund: expected {expect.refund_paise} ({expected_status}, method {expect.refund_method or 'any'}), "
+            f"got {[(r.customer_id, r.amount_paise, r.status, r.method) for r in rows]}"
+        )
 
     handoff_ok = (seen.new_handoffs > 0) == expect.handoff
     if not handoff_ok:

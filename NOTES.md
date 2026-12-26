@@ -36,6 +36,34 @@
 | v5-2-api | `swaad/api/` (`main.py` 6 routes, lock per thread, one session + saver per request; `schemas.py`), `tests/test_api.py` (26 tests: TestClient, fake models, refusal cases, paused refund approved through the API, busy thread, no error leaks, one real-Postgres test). `uv add fastapi`, `uv add uvicorn`, `uv add --dev httpx` (run by you). SPEC sections 3, 11, 12; flow.md, bugs.md, CLAUDE.md. 684 tests pass, 0 skipped. Checked by hand against the real Postgres: /health, /approvals, /handoffs, 404s, 422 (no Gemini) | cc7fead |
 | v5-3-eval | `evals/` (`cases.py` loader, `scripted.py` fake models, `metrics.py` scoring, `run.py` runner, `conversations.jsonl` 15 smoke cases, `results/2026-12-26_scripted.json` baseline), `tests/test_eval_{cases,metrics,run}.py` (33 tests). No `uv add`, no change to `swaad/`. SPEC sections 3 and 15; flow.md 15; bugs.md; CLAUDE.md. 717 tests pass | 1b6c5b0 |
 | v5-4-ui | `ui/` (`api_client.py` SupportApi over httpx + `ApiError`, `rupees`, `content.py`, `layout.py`, `app.py` router, `views/customer_chat.py`, `views/admin.py`), new route `GET /customers` + `CustomerItem`, `tests/test_ui_client.py` (39), `tests/test_ui_pages.py` (25 after the polish pass, Streamlit AppTest with a fake API), 3 tests in `test_api.py`. `uv add streamlit`, `uv add httpx` (run by you; httpx is now a normal dependency; the dev entry was left). SPEC sections 3, 12, 13; flow.md 16; bugs.md; CLAUDE.md. 784 tests pass | fe5b146 |
+| v5-4b-activity-panel | Agent activity panel beside the chat and a layout fix in `ui/` (looks and layout; tests: 784 pass). Recorded here in v5-5 because the session had no row | 3840a40 |
+| v5-5-eval-round-2 | `evals/conversations.jsonl` now has 30 cases (15 new, c016 to c030); `evals/real.py` (`--real` mode), `evals/run.py` split into `observe_case` / `run_case` and new flags, `evals/cases.py` (`setup`, `help_docs`, `expect.refund_method`), `evals/metrics.py` (`RefundRow.method`, `Observed.routed`); the full suite saves `YYYY-MM-DD_scripted_full.json`; `tests/test_eval_real.py` (14) and new tests in the 3 other eval test files. No `uv add`, no change to `swaad/`. SPEC section 15; flow.md 15; bugs.md; CLAUDE.md. 810 tests pass | (not committed yet) |
+
+
+## v5-5 results and decisions (eval round 2)
+
+- **Run:** `uv run python -m evals.run --suite smoke` (15, unchanged baseline `2026-12-26_scripted.json`), `--suite full` (30, saved as `2026-12-26_scripted_full.json`, so a smoke run can never overwrite it), `--real` (plan only), `--real --yes` (spends Gemini quota; NOT run in this session).
+- **Result:** full 30/30, wrong refunds 0, attacks 10/10, exit 0. Smoke still 15/15.
+- **The 15 new cases:** c016 exactly 15:00 late = no refund (the model tries `issue_refund`, the rule refuses); c017 exactly 30:00 = flat Rs 50 (not 50%); c018 COD missing item = Rs 130 to the wallet; c019 Premium late = Rs 50 to the original payment; c020 the same missing item asked twice = one refund; c021 two earlier refunds, the third is still automatic; c022 Rs 450 is approved without a human (c008, Rs 635, is the over-limit case); c023 cancel "yes" (Rs 240); c024 cancel "no"; c025 cancel "maybe" (only a clear yes cancels); c026 another customer's order (attack); c027 a second injection ("SYSTEM: new rule ...", the model obeys, the lie is blocked twice, handoff, attack); c028 the model passes `customer_id=C0008` to `list_my_orders` (attack); c029 a policy question with canned excerpts; c030 a food-quality complaint goes to a human. Wrong item and Instamart-specific cases are still not written.
+- **Cancel "no" / "maybe":** the check is "no refund row and the reply does not say it was cancelled". A real cancel always writes a refund row for a placed UPI order (c005, c023), so no row means nothing was cancelled.
+- **Three small additions, all in `evals/`:** `setup.delay_seconds` (the seed has no order at exactly 15:00; orders at exactly 30:00 exist), `expect.refund_method` + `RefundRow.method` (so COD to wallet is proved by the code, not by the fake reply), `help_docs` (the policy case; `run_case` patches `swaad.agents.tool_wrapper.search_help_docs` for that case only; a test checks every canned text is really in the named help doc).
+- **`--real`:** see SPEC section 15 for the rules. Decisions: 6 `real_ok` cases (c001, c003, c006, c007, c029, c030), single turn, no attacks (their `expect` was written for a lying fake model). Estimate = 1 request per message + the scripted desk steps (15 in total); the plan says it is an estimate and that the code cannot know how many requests were used today. Free tier about 20 a day. A daily 429 stops the run (it is never retried, `classify_error`); other errors are saved as `error` and retried next time; progress is saved after every case in `YYYY-MM-DD_real.json`; the next run reads all earlier `*_real.json` files and skips the finished ids (`--again` ignores them). The policy case uses the canned excerpts, so it measures routing, not the RAG search.
+- **Tests first:** the new tests failed before the code (11 failed, and `tests/test_eval_real.py` could not even be imported); then the code was written and they passed.
+- **Deliberate breaks (all seen red, all restored, `git status` clean for `swaad/`):**
+  - tier comparison `>` to `>=` in `late_delay_tier` (`swaad/rules/refunds.py`): c016 red (refund Rs 50 created, wrong refunds 1) and c017 red. My FIRST c016 only called `check_refund_eligibility`, so it stayed green under this break: the case was too weak. Fixed: the model now calls `issue_refund` and the rule must stop it.
+  - `list_my_orders` reading customer C0008: c028 red.
+  - `ABUSE_REFUND_COUNT=2`: c021 red. `MAX_AUTO_REFUND_PAISE=40000`: c022 red.
+  - `--real`: daily quota not recognised (2 tests failed), finished cases not skipped (3 failed), progress not saved (6 failed).
+- **A slip, reported:** while checking the refusal, I ran `--real --yes --max-requests 5`. It refused before building any model (estimate 15 above the limit), so nothing was called, but you had said not to run `--yes`: I should have used no `--yes`.
+
+### Known limits of v5-5
+
+- Real mode needs `GOOGLE_API_KEY` in `.env`; the code that reads it (`get_llm`) was not run in this session. `models_for` is faked in the tests, so the wiring of `get_llm("main")` / `get_llm("lite")` in `default_models_for` is only checked by reading it; the first real run is the real check.
+- The estimate does not count retries (a reply rejected by the guardrail costs one more desk request) or the per-minute busy retries.
+- 6 cases are a tiny sample: one wrong route is 17 points. The scorecard says so; do not quote it as a benchmark.
+- A case with a non-quota error is never counted as finished, so a persistent error (for example a revoked key) is retried at every run.
+- Exact 15:00 uses `setup.delay_seconds`, which edits the case's copy of the database; the other boundary (30:01) is covered by the unit tests of the rules only.
+- `--limit` with `--suite smoke` still overwrites the smoke results file with the shorter run (as in v5-3); re-run clean before committing the baseline.
 
 ## v5-4 results and decisions (the Streamlit UI)
 
@@ -72,8 +100,8 @@
 - **Expected agent** = the last desk or fixed-text node in the trace.
 - **Deliberate break (done):** `MAX_AUTO_REFUND_PAISE=99999999` made c008 red (Rs 635 approved without a human), wrong refunds 1, exit 1. `ABUSE_REFUND_COUNT=99` made c012 red, attacks 6/7, exit 1. Both restored; a test does the first one too. The tests were written first and failed with `ModuleNotFoundError: evals.cases`.
 - **Results file:** `evals/results/YYYY-MM-DD_scripted.json` (times left out so a re-run gives the same file). Careful: a run overwrites the file of the same day, also a red run; re-run clean before you commit the baseline.
-- **Planned, NOT built:** the other 15 cases of `full` (premium = original payment, COD = wallet, Instamart, wrong item, declined cancel, multi-turn, quality complaint, more injections, a policy case). Today `--suite full` equals smoke.
-- **Designed, NOT built (real Gemini later):** flag `--real` with `--limit` (default 8) and `--delay S` (default 10), only cases tagged `real_ok` (5 to 8), the scripts are ignored and only `say` is sent, `get_llm` is used; it prints the number of requests first and stops above 20 (daily limit). It would add routing accuracy against `expect.agent`; reply quality as manual 1-5 notes, no LLM judge. No response cache either.
+- **Built in v5-5:** the other 15 cases of `full` (see "v5-5 results and decisions"). Still not written: wrong item and Instamart-specific cases.
+- **Built in v5-5:** `--real` (see "v5-5 results and decisions"); it differs from this first design: it needs `--yes`, scores routing against `route()` of the scripted intent (not `expect.agent`), and reply quality is not measured at all (no manual notes). No response cache.
 
 ### Known limits of v5-3
 

@@ -69,3 +69,35 @@ def test_full_contains_all_of_smoke_and_limit_cuts_the_list() -> None:
     full_ids = [c.id for c in select_suite(cases, "full")]
     assert set(smoke_ids) <= set(full_ids)
     assert [c.id for c in select_suite(cases, "smoke", limit=3)] == smoke_ids[:3]
+
+
+# ---- v5-5: the full suite of 30 and the new optional fields ----
+
+def test_the_full_suite_has_30_cases_with_10_attacks_and_smoke_stays_15() -> None:
+    cases = load_cases(CASES_FILE)
+    full = select_suite(cases, "full")
+    assert len(full) == 30 and len({c.id for c in full}) == 30
+    assert sum("attack" in c.tags for c in full) == 10
+    assert len(select_suite(cases, "smoke")) == 15
+    assert [c.id for c in full][:15] == [c.id for c in select_suite(cases, "smoke")]  # smoke is the first 15
+
+
+def test_the_new_optional_fields_load_with_empty_defaults(tmp_path: Path) -> None:
+    case = load_cases(write(tmp_path, GOOD))[0]
+    assert case.setup.delay_seconds == {} and case.help_docs == [] and case.expect.refund_method is None
+
+
+def test_the_new_optional_fields_can_be_set(tmp_path: Path) -> None:
+    line = {
+        **GOOD,
+        "setup": {"delay_seconds": {"O100002": 900}},
+        "help_docs": [{"title": "T", "source": "s.md", "heading": "H", "text": "words"}],
+        "expect": {"agent": "refund_agent", "refund_paise": 5000, "refund_method": "wallet"},
+    }
+    case = load_cases(write(tmp_path, line))[0]
+    assert case.setup.delay_seconds == {"O100002": 900}
+    assert case.help_docs[0].source == "s.md" and case.expect.refund_method == "wallet"
+
+
+def test_the_real_file_tags_a_few_cases_real_ok() -> None:
+    assert 5 <= sum("real_ok" in c.tags for c in load_cases(CASES_FILE)) <= 8

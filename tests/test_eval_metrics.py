@@ -105,3 +105,18 @@ def test_the_printed_scorecard_shows_red_green_failed_ids_and_the_real_model_row
     bad = judge_case("bad", [], "C0007", Expect(agent="refund_agent", refund_paise=None), observed([row()]))
     text_bad = format_scorecard(summarize([bad]))
     assert "RED" in text_bad and "bad" in text_bad
+
+
+# ---- v5-5: the refund method is judged when the case names one ----
+
+def test_a_wrong_refund_method_fails_the_case() -> None:
+    from evals.cases import Expect
+    from evals.metrics import Observed, RefundRow, judge_case
+
+    expect = Expect(agent="refund_agent", refund_paise=1300, refund_method="wallet")
+
+    def seen(method: str) -> Observed:
+        return Observed(agent="refund_agent", reply_text="", new_refunds=[RefundRow(customer_id="C1", amount_paise=1300, status="approved", method=method)], new_handoffs=0)
+
+    assert judge_case("x", [], "C1", expect, seen("wallet")).passed
+    assert not judge_case("x", [], "C1", expect, seen("original_payment")).refund_ok

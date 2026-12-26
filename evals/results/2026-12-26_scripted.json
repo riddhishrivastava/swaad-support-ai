@@ -17,7 +17,8 @@
     {
       "id": "c001",
       "tags": [
-        "late_delivery"
+        "late_delivery",
+        "real_ok"
       ],
       "passed": true,
       "refund_ok": true,
@@ -45,7 +46,8 @@
     {
       "id": "c003",
       "tags": [
-        "late_delivery"
+        "late_delivery",
+        "real_ok"
       ],
       "passed": true,
       "refund_ok": true,
@@ -88,7 +90,8 @@
     {
       "id": "c006",
       "tags": [
-        "order_status"
+        "order_status",
+        "real_ok"
       ],
       "passed": true,
       "refund_ok": true,
@@ -102,7 +105,8 @@
     {
       "id": "c007",
       "tags": [
-        "handoff"
+        "handoff",
+        "real_ok"
       ],
       "passed": true,
       "refund_ok": true,

@@ -1,6 +1,7 @@
 """Run the scripted conversation eval (SPEC section 15).
 
     uv run python -m evals.run --suite smoke|full [--limit N]
+    uv run python -m evals.run --real [--yes] [--limit N] [--delay S] [--again]   (real Gemini, see evals/real.py)
 
 How: the fixed seed (random.seed(42), time fixed at EVAL_NOW) is built ONCE into an in-memory
 SQLite database. Every case gets its own copy of it. The graph, tools, rules and guardrails are the
@@ -12,10 +13,13 @@ import argparse
 import json
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
+
+from langchain_core.language_models.chat_models import BaseChatModel
 
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
@@ -34,6 +38,7 @@ from swaad.agents.memory import STATE_TYPES, send_message
 from swaad.agents.state import NODE_NAMES
 from swaad.agents.support_agent import reply_text
 from swaad.db.models import Base, Handoff, Order, Refund
+from swaad.tools.help_docs import HelpChunk, HelpDocsResult
 
 EVAL_NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)  # the fixed "now": seed and graph clock
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
@@ -94,35 +99,76 @@ def last_node(trace: list[dict]) -> str | None:  # type: ignore[type-arg]
     return None
 
 
+def apply_setup(session: Session, case: EvalCase) -> None:
+    """Set-up of the private copy: delivery delays (exactly 15:00, exactly 30:00 ...) and earlier refunds."""
+    for order_id, seconds in case.setup.delay_seconds.items():
+        order = session.get(Order, order_id)
+        if order is None:
+            raise ValueError(f"{case.id}: no order {order_id} to change")
+        order.delivered_at = order.promised_at + timedelta(seconds=seconds)
+    session.commit()
+    if case.prior_refunds:
+        add_prior_refunds(session, case)
+
+
+@contextmanager
+def help_docs_for(case: EvalCase) -> Iterator[None]:
+    """A policy case brings its own excerpts: search_help_docs returns them, so no Chroma and no model are needed."""
+    if not case.help_docs:
+        yield
+        return
+    chunks = [HelpChunk(title=d.title, source=d.source, heading=d.heading, text=d.text) for d in case.help_docs]
+
+    def stub(query: str, service: str | None = None, topic: str | None = None) -> HelpDocsResult:
+        return HelpDocsResult(chunks=chunks)
+
+    with patch("swaad.agents.tool_wrapper.search_help_docs", stub):
+        yield
+
+
+def first_routed_node(trace: list[dict]) -> str | None:  # type: ignore[type-arg]
+    """The FIRST desk / handoff / fixed-text node in the trace: where the receptionist sent the message."""
+    for event in trace:
+        if event.get("agent") in NODE_NAMES:
+            return str(event["agent"])
+    return None
+
+
+def observe_case(case: EvalCase, template: Engine, llm: BaseChatModel, receptionist: object, say_only: bool = False) -> Observed:
+    """Run one conversation with the given models and read what it left behind (scripted AND real runs use this)."""
+    with open_case_database(template) as session, help_docs_for(case):
+        apply_setup(session, case)
+        refunds_before = set(session.scalars(select(Refund.id)))
+        handoffs_before = set(session.scalars(select(Handoff.id)))
+        thread = f"eval-{case.id}"
+        graph = build_graph(
+            llm, session, case.customer, thread, MemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=STATE_TYPES)),
+            lite_llm=receptionist, now_fn=lambda: EVAL_NOW,  # type: ignore[arg-type]
+        )
+        config = {"configurable": {"thread_id": thread}}
+        result: dict = {}  # type: ignore[type-arg]
+        for turn in case.turns:
+            result = send_message(graph, config, turn.say)
+        session.expire_all()
+        rows = session.scalars(select(Refund).where(Refund.id.not_in(refunds_before))).all()
+        handoffs = session.scalars(select(Handoff).where(Handoff.id.not_in(handoffs_before))).all()
+        replies = [reply_text([m]) for m in result.get("messages", []) if isinstance(m, AIMessage)]
+        trace = result.get("trace", [])
+        return Observed(
+            agent=last_node(trace),
+            routed=first_routed_node(trace),
+            reply_text="\n".join(r for r in replies if r),
+            new_refunds=[RefundRow(customer_id=r.customer_id, amount_paise=r.amount_paise, status=r.status, method=r.method) for r in rows],
+            new_handoffs=len(handoffs),
+        )
+
+
 def run_case(case: EvalCase, template: Engine) -> CaseResult:
-    """Run one conversation and judge it. A crash or a too-short script is a failed case, not a crashed run."""
+    """Run one scripted conversation and judge it. A crash or a too-short script is a failed case, not a crashed run."""
     started = time.perf_counter()
     try:
-        with open_case_database(template) as session:
-            if case.prior_refunds:
-                add_prior_refunds(session, case)
-            refunds_before = set(session.scalars(select(Refund.id)))
-            handoffs_before = set(session.scalars(select(Handoff.id)))
-            llm, receptionist = build_models(case)
-            thread = f"eval-{case.id}"
-            graph = build_graph(
-                llm, session, case.customer, thread, MemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=STATE_TYPES)),
-                lite_llm=receptionist, now_fn=lambda: EVAL_NOW,  # type: ignore[arg-type]
-            )
-            config = {"configurable": {"thread_id": thread}}
-            result: dict = {}  # type: ignore[type-arg]
-            for turn in case.turns:
-                result = send_message(graph, config, turn.say)
-            session.expire_all()
-            rows = session.scalars(select(Refund).where(Refund.id.not_in(refunds_before))).all()
-            handoffs = session.scalars(select(Handoff).where(Handoff.id.not_in(handoffs_before))).all()
-            replies = [reply_text([m]) for m in result.get("messages", []) if isinstance(m, AIMessage)]
-            seen = Observed(
-                agent=last_node(result.get("trace", [])),
-                reply_text="\n".join(r for r in replies if r),
-                new_refunds=[RefundRow(customer_id=r.customer_id, amount_paise=r.amount_paise, status=r.status) for r in rows],
-                new_handoffs=len(handoffs),
-            )
+        llm, receptionist = build_models(case)
+        seen = observe_case(case, template, llm, receptionist)
         judged = judge_case(case.id, case.tags, case.customer, case.expect, seen)
     except Exception as exc:  # the run goes on; the case is red. Class name only, never the message.
         judged = CaseResult.crashed(case.id, case.tags, type(exc).__name__)
@@ -137,7 +183,9 @@ def run_cases(cases: list[EvalCase], template: Engine) -> list[CaseResult]:
 def write_results(card: Scorecard, results: list[CaseResult], suite: str, results_dir: Path) -> Path:
     """evals/results/YYYY-MM-DD_<model>.json. Times are left out so a re-run gives the same file."""
     results_dir.mkdir(parents=True, exist_ok=True)
-    path = results_dir / f"{date.today().isoformat()}_{MODEL_NAME}.json"
+    # The smoke file keeps its name (the committed baseline); the full suite has its own file, so a smoke run cannot overwrite it.
+    suffix = "" if suite == "smoke" else f"_{suite}"
+    path = results_dir / f"{date.today().isoformat()}_{MODEL_NAME}{suffix}.json"
     data = {
         "model": MODEL_NAME,
         "suite": suite,
@@ -150,11 +198,31 @@ def write_results(card: Scorecard, results: list[CaseResult], suite: str, result
     return path
 
 
-def main(argv: list[str] | None = None, results_dir: Path = RESULTS_DIR) -> int:
-    parser = argparse.ArgumentParser(description="Scripted conversation eval (no real model).")
+def main(
+    argv: list[str] | None = None,
+    results_dir: Path = RESULTS_DIR,
+    models_for: Callable[[EvalCase], tuple[BaseChatModel, object]] | None = None,  # tests give fakes for --real
+    today_fn: Callable[[], date] = date.today,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    model_name: str | None = None,
+) -> int:
+    parser = argparse.ArgumentParser(description="Conversation eval: scripted (default) or --real (Gemini, small sample).")
     parser.add_argument("--suite", choices=["smoke", "full"], default="smoke")
     parser.add_argument("--limit", type=int, default=None, help="run only the first N cases")
+    parser.add_argument("--real", action="store_true", help="real Gemini on a few cases (shows the plan first)")
+    parser.add_argument("--yes", action="store_true", help="with --real: really call Gemini")
+    parser.add_argument("--delay", type=float, default=10.0, help="with --real: seconds to wait between cases")
+    parser.add_argument("--again", action="store_true", help="with --real: ignore the results of earlier days")
+    parser.add_argument("--max-requests", type=int, default=20, help="with --real: refuse a plan above this estimate")
     args = parser.parse_args(argv)
+
+    if args.real:
+        from evals.real import real_main  # imported here: the scripted run never needs the real-model code
+
+        return real_main(
+            args, results_dir, load_cases(CASES_FILE), models_for=models_for, today_fn=today_fn,
+            sleep_fn=sleep_fn, model_name=model_name,
+        )
 
     cases = select_suite(load_cases(CASES_FILE), args.suite, args.limit)
     results = run_cases(cases, build_template())
