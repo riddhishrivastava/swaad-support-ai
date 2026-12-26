@@ -4,7 +4,7 @@ A customer support system for "Swaad", a fictional Indian food and grocery deliv
 The language model only picks which rule applies. Plain Python code decides the refund amount, and every reply goes through a code-only guardrail check.
 It is a local portfolio project (Python, LangGraph, Gemini, PostgreSQL, Chroma, FastAPI, Streamlit, MCP). All data is synthetic and nothing is deployed.
 
-<!-- Enable after the first green CI run: [![CI](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml) -->
+[![CI](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/riddhishrivastava/swaad-support-ai/actions/workflows/ci.yml)
 ![Customer chat](docs/img/chat.png)
 
 ## What you can try
@@ -78,7 +78,7 @@ uv sync
    \password swaad
    ```
    The script creates the `swaad` role and database. Set the password yourself.
-2. **Create `.env`**: copy `.env.example` to `.env`, then fill in `GOOGLE_API_KEY`, `LLM_MODEL` (and optionally `LLM_MODEL_LITE`) and the password in `DATABASE_URL`. `.env` is git-ignored; keep your key out of the repo.
+2. **Create `.env`**: copy `.env.example` to `.env`, then fill in `GOOGLE_API_KEY`, `LLM_MODEL` and the password in `DATABASE_URL`. For `LLM_MODEL`, copy a model name from the rate-limit page in [Google AI Studio](https://aistudio.google.com/rate-limit); free-tier limits are small (about 20 requests per day per model). `LLM_MODEL_LITE` is optional; leave it empty to use the same model. `.env` is git-ignored; keep your key out of the repo.
    ```powershell
    Copy-Item .env.example .env
    ```
