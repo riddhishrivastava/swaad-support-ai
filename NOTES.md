@@ -44,7 +44,16 @@
 | v6-0c-hand-test | Hand test of the 5 read-only tools with Claude Code (customer C0007), see below. One code change: `main()` in `swaad/mcp_server/server.py` catches `KeyboardInterrupt` (one stderr line, exit code 0, no traceback); 1 new test (`test_ctrl_c_stops_the_server_quietly_with_one_stderr_line`). NOTES (this section and "Try it with a real MCP client"), bugs.md. No `uv add`. 832 tests pass (831 + 1). Claude Desktop NOT tested | 0e09b14 |
 | v7-1-housekeeping | Housekeeping and safety audit before the push, no code change: `.env.example` without `LANGFUSE_*`, `.gitignore` additions, MIT `LICENSE`, NOTES and CLAUDE.md for v7, read-only secret and history checks (see "v7-1 results"). | (not committed yet) |
 | v7-2-ci | `.github/workflows/ci.yml` (push and pull_request on main, `workflow_dispatch`, ubuntu-latest, Python 3.12, `uv sync --frozen`, `pytest -m "not needs_postgres and not needs_models"`, `contents: read`, no secrets, dummy `DATABASE_URL`); markers `needs_postgres` and `needs_models` plus `--strict-markers` in `pyproject.toml`; 8 tests marked (see "v7-2 results"). No `uv add`, no change to `swaad/`. 832 tests pass locally | (not committed yet) |
-| v7-3-readme | `README.md` (215 lines) and `docs/architecture.md` (mermaid diagram, 17 nodes). Docs only: no change to `swaad/`, no `uv add`, no Gemini. See "v7-3 results" | (not committed yet) |
+| v7-3-readme | `README.md` (215 lines) and `docs/architecture.md` (mermaid diagram, 17 nodes). Docs only: no change to `swaad/`, no `uv add`, no Gemini. See "v7-3 results" | a52669e |
+| v7-4a-screenshot | `docs/img/chat.png` and the image line in README | 4cf1ce0 |
+| v7-6-career-docs | `docs/private/resume-bullets.md` and `docs/private/interview-answers.md` (git-ignored), `docs/demo-script.md` (public, 2:30 script). Docs only: no change to `swaad/`, no `uv add`, no Gemini. See "v7-6 results" | (not committed yet) |
+
+## v7-6 results (career docs, 26 Dec 2026)
+
+- **Files:** `docs/private/resume-bullets.md` (5 AI-engineer bullets, 4 backend bullets, 2-line summary, 1-line LinkedIn), `docs/private/interview-answers.md` (9 sections), `docs/demo-script.md`. `git status --short` shows only `docs/demo-script.md`; `git check-ignore -v` confirms both private files match `docs/private/`.
+- **Numbers and sources:** 832 tests (v7-2), 824 on CI, 30 cases / 10 attacks / 0 wrong refunds (`evals/results/2026-12-26_scripted_full.json`), 5 refund limits, Rs 500 limit, 8 tools, 6 API routes, 5 MCP tools, 60 s timeout, 7 / 3 retry tries (`swaad/llm.py`). Test names cited were looked up with a search.
+- **The v7 "2:30 plan" was not in the repo**, so the demo script is new. Timings and scenes are my proposal. Request counts are estimates from the code, not measured with real Gemini.
+- **Authorship, written as it is in these notes:** the refund rulebook body (v3-2) and almost everything else were written by Claude Code at your request; `route()` and the `classify_message` body (with the receptionist prompt) came from the mentor chat and you typed them.
 
 
 ## v7-3 results (README and diagram, 26 Dec 2026)
