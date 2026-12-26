@@ -65,6 +65,7 @@ def test_missing_collection_raises_clear_error(monkeypatch, tmp_path) -> None:
 # ---- need the ingested collection (and load the embedding model) ----
 
 
+@pytest.mark.needs_models
 @needs_index
 def test_search_returns_four_sorted_results_with_metadata() -> None:
     results = search("How do I get a refund?")
@@ -76,6 +77,7 @@ def test_search_returns_four_sorted_results_with_metadata() -> None:
         assert r.metadata.title and r.metadata.source and r.metadata.heading
 
 
+@pytest.mark.needs_models
 @needs_index
 def test_late_delivery_question_finds_late_delivery_doc() -> None:
     results = search("I got my food 40 minutes late")

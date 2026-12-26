@@ -274,3 +274,11 @@ Checks run before the repository goes to GitHub (all read-only, on tracked files
 2. History: `.env` was never added; no key patterns (`AIza`, `sk-`, `ghp_`, private keys) in any added line; no real database password (only `CHANGE_ME`).
 3. Personal data: the only personal path is `C:\Users\HP` in the Claude Desktop example in NOTES.md (to be made generic in the README); the name and email are in the git author fields of all 54 commits (that is public once pushed).
 4. `.gitignore` covers `.env`, `.venv/`, `.chroma/`, `.claude/`, `docs/private/`, `*.sqlite`, `*.db`, `.streamlit/secrets.toml`, `.github/modernize/`.
+
+## 19. CI (`.github/workflows/ci.yml`, v7-2)
+
+On every push or pull request to `main` (and by the "Run workflow" button) GitHub starts a clean ubuntu machine:
+1. `actions/checkout` copies the code. No `.env`, no `.chroma`, no models, no secrets (token is read-only).
+2. `uv sync --frozen` installs exactly what `uv.lock` says; Python 3.12.
+3. `pytest -m "not needs_postgres and not needs_models"` runs 824 tests. The 8 tests marked `needs_postgres` (6) or `needs_models` (2) are deselected and stay on the laptop. `DATABASE_URL` is a dummy: no selected test connects to it.
+4. Red = a rule or a guardrail broke (shown in v7-2 by setting the refund cap to 99999999: 39 tests failed).

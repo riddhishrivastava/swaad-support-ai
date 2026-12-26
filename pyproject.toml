@@ -28,3 +28,8 @@ dev = [
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+addopts = "--strict-markers"  # a typo in a marker name is an error, not a silent no-op
+markers = [
+    "needs_postgres: needs a running PostgreSQL (skipped by CI, which has none)",
+    "needs_models: needs the .chroma index and the downloaded embedding model (skipped by CI)",
+]

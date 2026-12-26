@@ -409,6 +409,7 @@ def test_a_failing_model_gives_a_fixed_502_and_frees_the_lock(api: SimpleNamespa
 
 # ---- real Postgres: each request opens its own saver -------------------------------------------
 
+@pytest.mark.needs_postgres
 def test_a_paused_refund_is_approved_by_a_later_request_with_a_new_saver(
     api: SimpleNamespace, db_session: Session, test_schema: str, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
