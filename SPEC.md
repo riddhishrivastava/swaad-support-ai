@@ -80,8 +80,8 @@ swaad-support-ai/
       graph.py            # builds and compiles the LangGraph graph
     api/                  # v5-2: FastAPI (main.py = routes, schemas.py = Pydantic shapes)
       main.py  schemas.py
-    mcp_server/           # v6-0b (not built yet)
-      server.py
+    mcp_server/           # v6-0b
+      __init__.py  server.py
   ui/                     # v5-4
     app.py                # Streamlit entry: tab title/icon and the menu ("Customer chat", "Admin")
     views/customer_chat.py  views/admin.py   # the two pages
@@ -340,7 +340,7 @@ Run with `uv run uvicorn swaad.api.main:app --reload`.
 
 ## 14. MCP server (`swaad/mcp_server/server.py`)
 
-**Decided in v6-0 (plan approved). Not built yet: the server is v6-0b.**
+**Decided in v6-0 (plan approved). The server with 5 read-only tools is built (v6-0b); `issue_refund` is v6-1.**
 
 - Python MCP SDK (`mcp`), stdio transport, runs locally. The client (Claude Desktop, Claude Code) starts the server as a child process; the server does not use the LangGraph graph or Gemini. The client's own model talks, our code decides.
 - **Who is the customer:** fixed when the server starts, never chosen by the client. `uv run python -m swaad.mcp_server.server --customer C0007` (or the env var `SWAAD_MCP_CUSTOMER_ID` in the client config). The server checks the id in the database at startup and exits with a clear message if it is unknown. Another customer = another server entry in the client config. This replaces the earlier wording "`customer_id` as an explicit argument": a client's model must not be able to ask for any customer, same rule as section 7. Real authentication (a token per user over HTTP) is the production path and is out of scope; the README says so.
@@ -351,7 +351,15 @@ Run with `uv run uvicorn swaad.api.main:app --reload`.
 - **`cancel_order`: left out on purpose.** Our cancel confirmation is a LangGraph `interrupt`, which exists only inside the graph. Over MCP nothing can prove that a human said yes (a client's model could call a two-step "confirm" itself), so the tool is not built. Not planned for any version.
 - MCP tool annotations (`readOnlyHint` and similar) are hints for the client, not security; the protection is in code.
 - README includes a Windows `claude_desktop_config.json` example (uv command with full Windows paths) and the `claude mcp add` line for Claude Code.
-- Tests (no Gemini): `build_server(...)` takes a session factory, the customer id and a clock; tests connect with the SDK's in-memory client. Exact SDK names are written here after v6-0b reads the installed version.
+- **Built in v6-0b** (`swaad/mcp_server/server.py`; entry `uv run python -m swaad.mcp_server.server --customer C0007`). `build_server(session_factory, customer_id, now_fn=None, retrieve_fn=None) -> MCPServer`; `check_customer(session_factory, customer_id)` raises `UnknownCustomerError`; `main(argv=None, session_factory=None, run_server=None)` reads `--customer` (wins) or `SWAAD_MCP_CUSTOMER_ID`, cleans the id (`" c0007 "` = `C0007`), checks it, and exits with a message (a string `SystemExit`) if it is missing, unknown or the database is down. One `Session` + `ToolContext` per tool call (the SDK runs sync tools in worker threads, so calls overlap); any failure is the one generic sentence of `tool_wrapper`. No `print()` (a test reads the files); `swaad/tools/help_docs.py` imports the search code inside the function, so starting the server loads no torch, chromadb or sentence_transformers (importing the server takes about 3 s; a test checks it in a clean Python).
+- **Installed SDK: `mcp` 2.4.1. The names used** (2.x differs from 1.x: `mcp.server.fastmcp` and `FastMCP` no longer exist):
+  - server: `from mcp.server.mcpserver import MCPServer`; `MCPServer(name=..., instructions=...)`
+  - register a tool: `MCPServer.add_tool(fn, name=..., description=..., annotations=ToolAnnotations(read_only_hint=True))` (`from mcp.types import ToolAnnotations`); the schema comes from the function's type hints
+  - run over stdio: `MCPServer.run("stdio")` (sync; `run_stdio_async()` is the async form); while serving the SDK points file descriptor 1 at stderr
+  - in-memory client for tests: `from mcp import Client`; `async with Client(server) as client:` then `await client.list_tools()` and `await client.call_tool(name, arguments_dict)` (`.content[0].text`, `.is_error`)
+  - a tool's input schema in a test: `{t.name: set(t.input_schema["properties"]) for t in (await client.list_tools()).tools}`
+  - an argument the function does not have (such as an extra `customer_id`) is silently ignored by the SDK, so the tests prove the answer belongs to the configured customer.
+- Tests (no Gemini, no Chroma): `tests/test_mcp_server.py` (21 tests) use `Client(server)` in process on the SQLite test database with a fixed clock.
 
 ---
 

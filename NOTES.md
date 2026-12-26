@@ -40,6 +40,25 @@
 | v5-5-eval-round-2 | `evals/conversations.jsonl` now has 30 cases (15 new, c016 to c030); `evals/real.py` (`--real` mode), `evals/run.py` split into `observe_case` / `run_case` and new flags, `evals/cases.py` (`setup`, `help_docs`, `expect.refund_method`), `evals/metrics.py` (`RefundRow.method`, `Observed.routed`); the full suite saves `YYYY-MM-DD_scripted_full.json`; `tests/test_eval_real.py` (14) and new tests in the 3 other eval test files. No `uv add`, no change to `swaad/`. SPEC section 15; flow.md 15; bugs.md; CLAUDE.md. 810 tests pass | b0ed30b |
 | v6-0a-mcp-docs | Docs only, no code: SPEC sections 3, 14 and 16 for the MCP server (customer fixed at server start, 5 read-only tools, `issue_refund` later, `cancel_order` cut, Langfuse cut, CI moved to v7); NOTES housekeeping (hash b0ed30b, tags, merge, v4 real checks); CLAUDE.md for v6; flow.md 17; bugs.md. `uv add mcp` was run by you, but it was NOT in `pyproject.toml` / the environment when checked (see below) | (not committed yet) |
 
+| v6-0b-mcp-server | `swaad/mcp_server/` (`__init__.py`, `server.py`: `build_server`, `check_customer`, `UnknownCustomerError`, `main`), 5 read-only tools (`list_my_orders`, `get_order`, `track_rider`, `check_refund_eligibility`, `search_help_docs`), `tests/test_mcp_server.py` (21 tests, in-process `Client(server)`). One change outside the new files: `swaad/tools/help_docs.py` imports the search code inside the function (you approved it). `mcp` 2.4.1 (added by you). SPEC sections 3 and 14; flow.md 17; bugs.md; CLAUDE.md. 831 tests pass (810 + 21) | (not committed yet) |
+
+## v6-0b results and decisions (the MCP server)
+
+- **Run (needs PostgreSQL seeded):** `uv run python -m swaad.mcp_server.server --customer C0007` (or env `SWAAD_MCP_CUSTOMER_ID`). It waits silently for a client. NOT yet tried with a real client or a real stdio subprocess: that is v6-0c.
+- **Tests first:** 21 tests written and seen failing (19 `ModuleNotFoundError`, the clean-Python import test and the no-`print` scan, which fails when the folder is missing). Then the server was written and all 21 passed at the first run, so the break check below was needed.
+- **Deliberate break (seen red, restored, green again):** `ToolContext(session, "C0008", ...)` instead of the configured customer: 7 tests red (get_order, foreign-vs-unknown x2, exact paise, needs_human, extra `customer_id`, argument-wins-over-env). The C0008 test stayed green only because the break used C0008.
+- **Counts:** 810 before, 831 after (810 old + 21 new), 0 old tests changed or failed.
+- **Import cost:** `import swaad.mcp_server.server` takes about 2.7 s in Python (3.2 s with `uv run` and the interpreter start) and loads no torch, chromadb or sentence_transformers. Before the `help_docs.py` change, importing `swaad.agents.tool_wrapper` (which the server needs for `ToolContext`) took about 17 s and loaded all three.
+- **`help_docs.py` change (approved):** `retrieve_fn` defaults to `None`; the real `retrieve` is imported inside the function only when `retrieve_fn` is None; `SearchResult` is a type hint under `TYPE_CHECKING`; `CollectionNotFoundError` is imported inside the `except` branch. The old `except CollectionNotFoundError` became `except Exception` + `isinstance` (any other error is re-raised, as before). A fake `retrieve_fn` now loads nothing heavy.
+- **Decisions I made that were not asked for:** (1) allowed values for `reason`, `service`, `topic` are read from `tool_wrapper`'s argument models (`CheckRefundArgs`, `SearchHelpDocsArgs`) so the agent and the server cannot drift; (2) the tools carry `ToolAnnotations(read_only_hint=True)` (a hint, not security); (3) `main` also exits with a message when the database is down (`SQLAlchemyError`, class name logged only); (4) the server name shown to the client is `swaad-support-<customer>`; (5) the search tool also opens a session (one uniform path, cheap); (6) `run_server` and `session_factory` are arguments of `main` so tests never start stdio.
+
+### Known limits of v6-0b
+
+- No real client and no real subprocess check yet (stdout cleanliness over a real pipe is covered by the no-`print` scan and by the SDK pointing file descriptor 1 at stderr while serving, not by a run). v6-0c does it.
+- The SDK ignores extra arguments: a client that sends `customer_id` gets no error, only its own customer's data (tested). A clear rejection would need a custom check; not built.
+- A tool that raises inside our code is hidden by `ToolContext.run`; an error raised by the SDK itself (a missing argument) reaches the client as pydantic's validation text, with no internals.
+- `thread_id` (`mcp-<8 hex>`) is made and given to `ToolContext` but no read tool uses it.
+- The real `search_help_docs` (Chroma + model on the first call, about 15 s at that moment) was not run in this session.
 
 ## v6-0a results and decisions (MCP plan, docs only)
 

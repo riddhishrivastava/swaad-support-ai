@@ -257,11 +257,12 @@ Two terminals: the API (`uvicorn swaad.api.main:app`) and the UI (`streamlit run
 6. **Admin page** (`ui/views/admin.py`): load `/approvals` and `/handoffs`; per refund a note box and Approve / Reject -> `decide(thread_id, refund_id, approved, note)` -> the result sentence is saved in `admin_message` -> `st.rerun()` shows it above the reloaded lists.
 7. **Tests:** `tests/test_ui_client.py` runs `SupportApi` against the real API with fakes (TestClient); `tests/test_ui_pages.py` draws the pages with Streamlit's `AppTest` and a fake API object.
 
-## 17. The MCP server (`swaad/mcp_server/`, v6) - PLANNED, not built (v6-0a is docs only)
+## 17. The MCP server (`swaad/mcp_server/server.py`, v6-0b) - BUILT (5 read-only tools; `issue_refund` is v6-1)
 
-Planned path of one tool call (SPEC section 14); this section is rewritten when v6-0b is built:
+Path of one tool call (SPEC section 14). Checked by tests/test_mcp_server.py; not yet tried with a real client (v6-0c):
 1. A client (Claude Desktop / Claude Code) starts `python -m swaad.mcp_server.server --customer C0007` as a child process and talks over stdin/stdout. Nothing may be printed to stdout except the protocol; logs go to stderr.
 2. At startup the server checks the customer id in the database (unknown = exit with a message) and makes one `thread_id` (`mcp-<8 hex>`). The customer id never comes from the client.
 3. The client lists the tools (5, none has `customer_id`) and calls one, for example `check_refund_eligibility(order_id, reason)`.
-4. The server opens one database session for the call, runs the same function as the agent through `ToolContext.run` (commit or rollback, no exception text), and returns the JSON result. `search_help_docs` loads Chroma and the embedding model on its first call only.
-5. `issue_refund` (v6-1) would work the same way; a refund that needs a human becomes a `pending_approval` row, decided in the Admin page. `cancel_order` is not exposed on purpose.
+4. `run_tool` opens one `Session` and one `ToolContext` for this call (the SDK runs sync tools in worker threads, so two calls can overlap), runs the same function as the agent through `ToolContext.run` (no exception text; a down database is the generic sentence), closes the session and returns the JSON text. `search_help_docs` imports Chroma and the embedding model inside its first call only (`swaad/tools/help_docs.py`); importing the server takes about 3 s.
+5. `main()` order: log to stderr, read `--customer` or `SWAAD_MCP_CUSTOMER_ID`, clean the id, `check_customer` (unknown id or no database = exit with a message), `build_server`, `server.run("stdio")`.
+6. `issue_refund` (v6-1) would work the same way; a refund that needs a human becomes a `pending_approval` row, decided in the Admin page. `cancel_order` is not exposed on purpose.

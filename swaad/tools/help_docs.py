@@ -4,12 +4,14 @@ It needs no customer_id because the help docs are the same for everyone.
 """
 
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from swaad.rag.retrieval import retrieve
-from swaad.rag.search import CollectionNotFoundError, SearchResult
 from swaad.tools.common import ToolError
+
+if TYPE_CHECKING:  # only a type hint: importing swaad.rag.* loads torch and chromadb (about 15 s)
+    from swaad.rag.search import SearchResult
 
 TOP_K = 4  # fixed; the LLM cannot change it
 
@@ -31,16 +33,25 @@ def search_help_docs(
     query: str,
     service: str | None = None,
     topic: str | None = None,
-    retrieve_fn: Callable[..., list[SearchResult]] = retrieve,  # tests pass a fake
+    retrieve_fn: Callable[..., list["SearchResult"]] | None = None,  # tests pass a fake
 ) -> HelpDocsResult | ToolError:
     """Top 4 help-doc excerpts for the question, optionally for one service / topic."""
     if not query.strip():
         return ToolError(error="Please give a question to search the help docs for.")
+    if retrieve_fn is None:
+        # Loaded on the first real search, not when this file is imported (the MCP server starts fast).
+        from swaad.rag.retrieval import retrieve
+
+        retrieve_fn = retrieve
     try:
         results = retrieve_fn(query, k=TOP_K, service=service, topic=topic)
     except ValueError as exc:  # unknown service or topic; the message lists the valid ones
         return ToolError(error=str(exc))
-    except CollectionNotFoundError:
+    except Exception as exc:
+        from swaad.rag.search import CollectionNotFoundError  # imported here: only an error needs it
+
+        if not isinstance(exc, CollectionNotFoundError):
+            raise  # anything else is not ours to hide (ToolContext.run turns it into the generic sentence)
         return ToolError(error="The help docs are not available right now.")
     return HelpDocsResult(
         chunks=[
