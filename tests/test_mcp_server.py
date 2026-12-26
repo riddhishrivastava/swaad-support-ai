@@ -250,6 +250,22 @@ def test_main_reads_the_environment_variable_and_cleans_the_id(
     assert {o["order_id"] for o in listing["orders"]} == {"O100500"}  # C0008, spaces and case cleaned
 
 
+def test_ctrl_c_stops_the_server_quietly_with_one_stderr_line(
+    factory: Callable[[], Session], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("SWAAD_MCP_CUSTOMER_ID", raising=False)
+
+    def interrupted(server: Any) -> None:
+        raise KeyboardInterrupt
+
+    # main must return normally (process exit code 0): no KeyboardInterrupt, no SystemExit with a code
+    server_module().main(["--customer", "C0007"], session_factory=factory, run_server=interrupted)
+    captured = capsys.readouterr()
+    assert captured.out == ""  # stdout is the protocol
+    assert "Traceback" not in captured.err
+    assert len([line for line in captured.err.splitlines() if line.strip()]) == 1
+
+
 def test_the_argument_wins_over_the_environment(
     factory: Callable[[], Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:

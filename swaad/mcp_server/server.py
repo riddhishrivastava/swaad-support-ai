@@ -164,7 +164,11 @@ def main(
         log.error("startup check failed: %s", type(exc).__name__)  # class name only: the text may hold a password
         raise SystemExit(NO_DATABASE_TEXT) from None
     log.info("serving customer %s over stdio", customer_id)
-    (run_server or run_stdio)(build_server(factory, customer_id))
+    try:
+        (run_server or run_stdio)(build_server(factory, customer_id))
+    except KeyboardInterrupt:
+        # Ctrl+C is the normal way to stop a stdio server: one short line, no traceback, exit code 0
+        sys.stderr.write("swaad MCP server stopped (Ctrl+C).\n")
 
 
 if __name__ == "__main__":

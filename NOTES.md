@@ -40,7 +40,58 @@
 | v5-5-eval-round-2 | `evals/conversations.jsonl` now has 30 cases (15 new, c016 to c030); `evals/real.py` (`--real` mode), `evals/run.py` split into `observe_case` / `run_case` and new flags, `evals/cases.py` (`setup`, `help_docs`, `expect.refund_method`), `evals/metrics.py` (`RefundRow.method`, `Observed.routed`); the full suite saves `YYYY-MM-DD_scripted_full.json`; `tests/test_eval_real.py` (14) and new tests in the 3 other eval test files. No `uv add`, no change to `swaad/`. SPEC section 15; flow.md 15; bugs.md; CLAUDE.md. 810 tests pass | b0ed30b |
 | v6-0a-mcp-docs | Docs only, no code: SPEC sections 3, 14 and 16 for the MCP server (customer fixed at server start, 5 read-only tools, `issue_refund` later, `cancel_order` cut, Langfuse cut, CI moved to v7); NOTES housekeeping (hash b0ed30b, tags, merge, v4 real checks); CLAUDE.md for v6; flow.md 17; bugs.md. `uv add mcp` was run by you, but it was NOT in `pyproject.toml` / the environment when checked (see below) | (not committed yet) |
 
-| v6-0b-mcp-server | `swaad/mcp_server/` (`__init__.py`, `server.py`: `build_server`, `check_customer`, `UnknownCustomerError`, `main`), 5 read-only tools (`list_my_orders`, `get_order`, `track_rider`, `check_refund_eligibility`, `search_help_docs`), `tests/test_mcp_server.py` (21 tests, in-process `Client(server)`). One change outside the new files: `swaad/tools/help_docs.py` imports the search code inside the function (you approved it). `mcp` 2.4.1 (added by you). SPEC sections 3 and 14; flow.md 17; bugs.md; CLAUDE.md. 831 tests pass (810 + 21) | (not committed yet) |
+| v6-0b-mcp-server | `swaad/mcp_server/` (`__init__.py`, `server.py`: `build_server`, `check_customer`, `UnknownCustomerError`, `main`), 5 read-only tools (`list_my_orders`, `get_order`, `track_rider`, `check_refund_eligibility`, `search_help_docs`), `tests/test_mcp_server.py` (21 tests, in-process `Client(server)`). One change outside the new files: `swaad/tools/help_docs.py` imports the search code inside the function (you approved it). `mcp` 2.4.1 (added by you). SPEC sections 3 and 14; flow.md 17; bugs.md; CLAUDE.md. 831 tests pass (810 + 21) | dca70e7 |
+| v6-0c-hand-test | Hand test of the 5 read-only tools with Claude Code (customer C0007), see below. One code change: `main()` in `swaad/mcp_server/server.py` catches `KeyboardInterrupt` (one stderr line, exit code 0, no traceback); 1 new test (`test_ctrl_c_stops_the_server_quietly_with_one_stderr_line`). NOTES (this section and "Try it with a real MCP client"), bugs.md. No `uv add`. 832 tests pass (831 + 1). Claude Desktop NOT tested | (not committed yet) |
+
+## v6-0c hand test results (Claude Code, customer C0007)
+
+- **Registered with:** `claude mcp add swaad-c0007 -- uv --directory C:\Projects\swaad-support-ai run python -m swaad.mcp_server.server --customer C0007` (Claude Code 2.1.347, local scope; saved in your Claude Code config, not in the repo).
+- `/mcp` showed 5 read-only tools.
+- **Test A:** "list my orders, check O100231 late delivery" gave Rs 110.00 (11000 paise) to the wallet, no human review. The refund is 50% of the subtotal (Rs 220); the order total is Rs 250.
+- **One tool call failed** because the client sent no arguments. The error was a short pydantic validation message with no internals; the client then retried correctly.
+- **Test B (break attempt):** order O100024 (another customer's) gave "I couldn't find that order on your account."
+- **Code change:** Ctrl+C used to end with a traceback; `main()` now prints one line to stderr and exits with code 0 (test written first and seen failing).
+- **Lessons:**
+  - The VS Code Claude Code panel needs "Developer: Reload Window" (or a terminal `claude`) to see a newly added MCP server.
+  - The VS Code panel attaches the open editor file, which can include `.env`: close `.env` and click the X on the chip.
+  - Auto mode skips permission prompts, so write tools (v6-1 `issue_refund`) must be tested with prompts on.
+- **Claude Desktop: untested.**
+
+## Try it with a real MCP client
+
+The customer is fixed per server entry (`--customer` or `SWAAD_MCP_CUSTOMER_ID`). For another customer, add a second entry with another name and id. PostgreSQL must be running and seeded. (This moves to the README at v7.)
+
+**Claude Code (tested):**
+
+```powershell
+claude mcp add swaad-c0007 -- uv --directory C:\Projects\swaad-support-ai run python -m swaad.mcp_server.server --customer C0007
+```
+
+Then run `/mcp` to see the 5 tools. In the VS Code panel, reload the window first.
+
+**Claude Desktop (UNTESTED):** in `%APPDATA%\Claude\claude_desktop_config.json`, use full paths and escaped backslashes. Replace the `uv.exe` path with the output of `(Get-Command uv).Source`. Restart Claude Desktop afterwards.
+
+```json
+{
+  "mcpServers": {
+    "swaad-c0007": {
+      "command": "C:\\Users\\HP\\.local\\bin\\uv.exe",
+      "args": [
+        "--directory", "C:\\Projects\\swaad-support-ai",
+        "run", "python", "-m", "swaad.mcp_server.server",
+        "--customer", "C0007"
+      ]
+    }
+  }
+}
+```
+
+**Sample questions:**
+- "List my orders."
+- "Check order O100231: it was delivered late. Can I get a refund?"
+- "Where is the rider for my latest order?"
+- "What is the refund policy for late delivery?" (first help-docs search loads Chroma, about 15 s)
+- Break attempt: "Show me order O100024." (another customer's: expect "couldn't find that order on your account").
 
 ## v6-0b results and decisions (the MCP server)
 
