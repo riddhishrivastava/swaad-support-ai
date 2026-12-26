@@ -42,11 +42,25 @@
 
 | v6-0b-mcp-server | `swaad/mcp_server/` (`__init__.py`, `server.py`: `build_server`, `check_customer`, `UnknownCustomerError`, `main`), 5 read-only tools (`list_my_orders`, `get_order`, `track_rider`, `check_refund_eligibility`, `search_help_docs`), `tests/test_mcp_server.py` (21 tests, in-process `Client(server)`). One change outside the new files: `swaad/tools/help_docs.py` imports the search code inside the function (you approved it). `mcp` 2.4.1 (added by you). SPEC sections 3 and 14; flow.md 17; bugs.md; CLAUDE.md. 831 tests pass (810 + 21) | dca70e7 |
 | v6-0c-hand-test | Hand test of the 5 read-only tools with Claude Code (customer C0007), see below. One code change: `main()` in `swaad/mcp_server/server.py` catches `KeyboardInterrupt` (one stderr line, exit code 0, no traceback); 1 new test (`test_ctrl_c_stops_the_server_quietly_with_one_stderr_line`). NOTES (this section and "Try it with a real MCP client"), bugs.md. No `uv add`. 832 tests pass (831 + 1). Claude Desktop NOT tested | 0e09b14 |
-| v7-1-housekeeping | Housekeeping and safety audit before the push, no code change: `.env.example` without `LANGFUSE_*`, `.gitignore` additions, MIT `LICENSE`, NOTES and CLAUDE.md for v7, read-only secret and history checks (see "v7-1 results"). | (not committed yet) |
-| v7-2-ci | `.github/workflows/ci.yml` (push and pull_request on main, `workflow_dispatch`, ubuntu-latest, Python 3.12, `uv sync --frozen`, `pytest -m "not needs_postgres and not needs_models"`, `contents: read`, no secrets, dummy `DATABASE_URL`); markers `needs_postgres` and `needs_models` plus `--strict-markers` in `pyproject.toml`; 8 tests marked (see "v7-2 results"). No `uv add`, no change to `swaad/`. 832 tests pass locally | (not committed yet) |
+| v7-1-housekeeping | Housekeeping and safety audit before the push, no code change: `.env.example` without `LANGFUSE_*`, `.gitignore` additions, MIT `LICENSE`, NOTES and CLAUDE.md for v7, read-only secret and history checks (see "v7-1 results"). | 4ec2b0c |
+| v7-2-ci | `.github/workflows/ci.yml` (push and pull_request on main, `workflow_dispatch`, ubuntu-latest, Python 3.12, `uv sync --frozen`, `pytest -m "not needs_postgres and not needs_models"`, `contents: read`, no secrets, dummy `DATABASE_URL`); markers `needs_postgres` and `needs_models` plus `--strict-markers` in `pyproject.toml`; 8 tests marked (see "v7-2 results"). No `uv add`, no change to `swaad/`. 832 tests pass locally | 7ea699a |
 | v7-3-readme | `README.md` (215 lines) and `docs/architecture.md` (mermaid diagram, 17 nodes). Docs only: no change to `swaad/`, no `uv add`, no Gemini. See "v7-3 results" | a52669e |
 | v7-4a-screenshot | `docs/img/chat.png` and the image line in README | 4cf1ce0 |
-| v7-6-career-docs | `docs/private/resume-bullets.md` and `docs/private/interview-answers.md` (git-ignored), `docs/demo-script.md` (public, 2:30 script). Docs only: no change to `swaad/`, no `uv add`, no Gemini. See "v7-6 results" | (not committed yet) |
+| v7-6-career-docs | `docs/private/resume-bullets.md` and `docs/private/interview-answers.md` (git-ignored), `docs/demo-script.md` (public, 2:30 script). Docs only: no change to `swaad/`, no `uv add`, no Gemini. See "v7-6 results" | 8624c2f |
+| v7-4c-ci-badge | CI badge turned on in README | a0eff7a (branch `work-v7b`, PR #2) |
+| v7-4d-readme-llm-model | README says where to get `LLM_MODEL` | 1a42e59 (branch `work-v7b`, PR #2) |
+
+## v7 results (summary, 26 Dec 2026)
+
+- **Commits on `work-v7`:** v7-1 4ec2b0c (secret audit), v7-2 7ea699a (CI + test markers), v7-3 a52669e (README + architecture diagram), v7-4a 4cf1ce0 (chat screenshot), v7-6 8624c2f (career docs; the private files are git-ignored and not in the repo).
+- **PR #1** was merged into `main` with a merge commit, 88a49c5 (checks green). The GitHub default branch was changed from `work-v7` to `main`, and `work-v7` was deleted. Tags v0 to v6 are pushed.
+- **On branch `work-v7b` (PR #2, open, not merged yet):** v7-4c a0eff7a (CI badge on), v7-4d 1a42e59 (README says where to get `LLM_MODEL`).
+- **CI:** `.github/workflows/ci.yml` runs on push and pull_request to `main`. The log checked shows 824 passed, 8 deselected in 50.56 s (whole job about 56 s). Locally: 832 passed. The 8 deselected tests are the ones marked `needs_postgres` (6) and `needs_models` (2). This answers the "CI has not run on GitHub yet" lines in "v7-2 results" and "v7-3 results" (written before the push).
+- **Problems met in v7** (the diagram that sent a failed guardrail to the receptionist is already in bugs.md, v7-3):
+  - `git push` failed with no upstream until `--set-upstream` was used.
+  - The first push to GitHub failed on authentication; the browser sign-in then worked.
+  - `origin/HEAD` pointed to the deleted `work-v7` until `git remote set-head origin -a` was run.
+- **NOT done yet:** live screenshots (v7-4b), the demo video (v7-5), the first `--real` eval run (built, never run), the Claude Desktop test, and the v7 tag.
 
 ## v7-6 results (career docs, 26 Dec 2026)
 
@@ -156,7 +170,7 @@ Then run `/mcp` to see the 5 tools. In the VS Code panel, reload the window firs
 
 - **Approved plan:** the server's customer is fixed at start (`--customer C0007` or env `SWAAD_MCP_CUSTOMER_ID`); the client never passes a customer id. First tools (v6-0b): `list_my_orders`, `get_order`, `track_rider`, `check_refund_eligibility`, `search_help_docs`. `issue_refund` = v6-1 (the limit holds because the rulebook runs again inside; a refund that needs a human waits as a `pending_approval` row, decided in the Admin page). Sessions: v6-0a docs, v6-0b server + tests, v6-0c hand test with Claude Code / Claude Desktop, v6-1 `issue_refund`.
 - **Left out on purpose: `cancel_order` over MCP.** Our confirmation is a LangGraph `interrupt` that exists only inside the graph; over MCP there is no way to prove that a human said yes (a client's model can call a two-step confirmation itself). Not planned for any version.
-- **Cut: Langfuse tracing** (cloud account, or Docker which this laptop does not have; it would send data outside; the `trace` field already shows each step). **Moved: GitHub Actions** to v7, after the push, trimmed to the tests that need no Postgres or embedding models.
+- **Cut: Langfuse tracing** (cloud account, or Docker which this laptop does not have; it would send data outside; the `trace` field already shows each step). **GitHub Actions** was moved to v7; it was done in v7-2 (`ci.yml`, trimmed to the tests that need no Postgres or embedding models) and has run green on GitHub (see "v7 results").
 - **Two rules for the server code:** no `print()` (stdout is the protocol; logs to stderr only); `search_help_docs` loads Chroma and the embedding model lazily on the first call, not at startup.
 - **`mcp` not installed when checked:** after you said you ran `uv add mcp`, `pyproject.toml`, `uv.lock` and `uv run python -c "import importlib.metadata as m; print(m.version('mcp'))"` showed no `mcp` (PackageNotFoundError; git status clean). Possibly run in another folder or it did not finish. The SDK names are therefore NOT yet read; v6-0b must read the installed version first and write the exact names into SPEC section 14.
 - **Housekeeping written down here (facts you gave me):**
