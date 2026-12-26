@@ -80,7 +80,7 @@ swaad-support-ai/
       graph.py            # builds and compiles the LangGraph graph
     api/                  # v5-2: FastAPI (main.py = routes, schemas.py = Pydantic shapes)
       main.py  schemas.py
-    mcp_server/
+    mcp_server/           # v6-0b (not built yet)
       server.py
   ui/                     # v5-4
     app.py                # Streamlit entry: tab title/icon and the menu ("Customer chat", "Admin")
@@ -340,10 +340,18 @@ Run with `uv run uvicorn swaad.api.main:app --reload`.
 
 ## 14. MCP server (`swaad/mcp_server/server.py`)
 
-- Python MCP SDK, stdio transport, runs locally.
-- Tools: `get_order`, `track_rider`, `check_refund_eligibility`, `search_help_docs` (read-only; **no** `issue_refund` or `cancel_order`).
-- Takes `customer_id` as an explicit argument here (operator use), stated in the tool description.
-- README includes a Windows `claude_desktop_config.json` example (uv command with full Windows paths).
+**Decided in v6-0 (plan approved). Not built yet: the server is v6-0b.**
+
+- Python MCP SDK (`mcp`), stdio transport, runs locally. The client (Claude Desktop, Claude Code) starts the server as a child process; the server does not use the LangGraph graph or Gemini. The client's own model talks, our code decides.
+- **Who is the customer:** fixed when the server starts, never chosen by the client. `uv run python -m swaad.mcp_server.server --customer C0007` (or the env var `SWAAD_MCP_CUSTOMER_ID` in the client config). The server checks the id in the database at startup and exits with a clear message if it is unknown. Another customer = another server entry in the client config. This replaces the earlier wording "`customer_id` as an explicit argument": a client's model must not be able to ask for any customer, same rule as section 7. Real authentication (a token per user over HTTP) is the production path and is out of scope; the README says so.
+- **Session values:** `customer_id` and a `thread_id` (`mcp-<8 hex>`, made once at startup) live in the server and go into `ToolContext`; no tool schema may contain `customer_id`, `thread_id` or `session` (a test checks it).
+- **Tools (v6-0b, read-only):** `list_my_orders`, `get_order`, `track_rider`, `check_refund_eligibility`, `search_help_docs`. They call the same functions as the agent (`swaad/tools/*`, `ToolContext.run`, `hide_review_reason`), so the rules live in one place.
+- **Two rules for the server code:** (a) stdout is the protocol: no `print()` anywhere, logs go to stderr only; (b) `search_help_docs` loads Chroma and the embedding model lazily on the first call, never at startup (a slow start would make the client give up).
+- **`issue_refund`: v6-1 (later).** It has no amount or method argument and the rulebook runs again inside, so the refund limit holds. A refund that needs a human is written as `pending_approval`; there is no paused chat over MCP, so the admin decides it in the Admin page (`decide_refund` then changes only the row).
+- **`cancel_order`: left out on purpose.** Our cancel confirmation is a LangGraph `interrupt`, which exists only inside the graph. Over MCP nothing can prove that a human said yes (a client's model could call a two-step "confirm" itself), so the tool is not built. Not planned for any version.
+- MCP tool annotations (`readOnlyHint` and similar) are hints for the client, not security; the protection is in code.
+- README includes a Windows `claude_desktop_config.json` example (uv command with full Windows paths) and the `claude mcp add` line for Claude Code.
+- Tests (no Gemini): `build_server(...)` takes a session factory, the customer id and a clock; tests connect with the SDK's in-memory client. Exact SDK names are written here after v6-0b reads the installed version.
 
 ---
 
@@ -389,8 +397,8 @@ Tags: `order_status`, `late_delivery`, `missing_item`, `cancel`, `policy`, `hand
 | v3 | Business rules, tools, single tool-calling agent, rule tests | 6, 7 |
 | v4 | Multi-agent graph, guardrails, human approval, memory | 8, 10, 11 |
 | v5 | v5-0 PostgresSaver memory first, then conversation evals, FastAPI, Streamlit UI | 11 (memory), 12, 13, 15 |
-| v6 | MCP server; optional Langfuse tracing; optional GitHub Actions running pytest | 14 |
-| v7 | README (problem, architecture, eval results, how to run locally, demo video), push to GitHub | — |
+| v6 | MCP server (read-only tools first: v6-0a docs, v6-0b server, v6-0c hand test with a real client, v6-1 `issue_refund`). **Langfuse tracing: cut** (needs a cloud account, or Docker for self-hosting; it would send data to an outside service; the `trace` field already shows each step). **`cancel_order` over MCP: cut** (section 14). | 14 |
+| v7 | README (problem, architecture, eval results, how to run locally, demo video), push to GitHub. **GitHub Actions running pytest moved here** (only after the push; a trimmed run that skips the tests needing Postgres or the embedding models) | — |
 
 ---
 
