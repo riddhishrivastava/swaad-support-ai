@@ -266,3 +266,26 @@ Path of one tool call (SPEC section 14). Checked by tests/test_mcp_server.py; no
 4. `run_tool` opens one `Session` and one `ToolContext` for this call (the SDK runs sync tools in worker threads, so two calls can overlap), runs the same function as the agent through `ToolContext.run` (no exception text; a down database is the generic sentence), closes the session and returns the JSON text. `search_help_docs` imports Chroma and the embedding model inside its first call only (`swaad/tools/help_docs.py`); importing the server takes about 3 s.
 5. `main()` order: log to stderr, read `--customer` or `SWAAD_MCP_CUSTOMER_ID`, clean the id, `check_customer` (unknown id or no database = exit with a message), `build_server`, `server.run("stdio")`.
 6. `issue_refund` (v6-1) would work the same way; a refund that needs a human becomes a `pending_approval` row, decided in the Admin page. `cancel_order` is not exposed on purpose.
+
+## 18. Before the push (v7-1, no code)
+
+Checks run before the repository goes to GitHub (all read-only, on tracked files and history; `.env` is never opened):
+1. Tracked files: no `.env`, `.chroma`, `.venv`, database files or keys (`git ls-files`).
+2. History: `.env` was never added; no key patterns (`AIza`, `sk-`, `ghp_`, private keys) in any added line; no real database password (only `CHANGE_ME`).
+3. Personal data: the only personal path is `C:\Users\HP` in the Claude Desktop example in NOTES.md (to be made generic in the README); the name and email are in the git author fields of all 54 commits (that is public once pushed).
+4. `.gitignore` covers `.env`, `.venv/`, `.chroma/`, `.claude/`, `docs/private/`, `*.sqlite`, `*.db`, `.streamlit/secrets.toml`, `.github/modernize/`.
+
+## 19. CI (`.github/workflows/ci.yml`, v7-2)
+
+On every push or pull request to `main` (and by the "Run workflow" button) GitHub starts a clean ubuntu machine:
+1. `actions/checkout` copies the code. No `.env`, no `.chroma`, no models, no secrets (token is read-only).
+2. `uv sync --frozen` installs exactly what `uv.lock` says; Python 3.12.
+3. `pytest -m "not needs_postgres and not needs_models"` runs 824 tests. The 8 tests marked `needs_postgres` (6) or `needs_models` (2) are deselected and stay on the laptop. `DATABASE_URL` is a dummy: no selected test connects to it.
+4. Red = a rule or a guardrail broke (shown in v7-2 by setting the refund cap to 99999999: 39 tests failed).
+
+## 20. README and diagram (v7-3, docs only)
+
+1. `README.md` is for a stranger. Its "Run it on Windows" steps follow the real order of the code: `create_db.sql` (creates the role and database) -> `.env` -> `seed_db` (tables and data) -> `ingest_docs` (Chroma index) -> `uvicorn swaad.api.main:app` -> `streamlit run ui/app.py` (the UI calls the API through `API_URL`).
+2. The numbers in its "Evaluation" table are copied by hand: scripted eval from `evals/results/2026-12-26_scripted_full.json`, RAG eval from NOTES, test counts from `pytest --collect-only`.
+3. `docs/architecture.md` holds the same mermaid diagram, drawn from the nodes and edges in `swaad/agents/graph.py` (retry goes back to the same desk, a second failure goes to handoff).
+4. Image line (`docs/img/chat.png`) and CI badge are comments until v7-4 and the first green CI run.

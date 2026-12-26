@@ -1,0 +1,36 @@
+name: CI
+
+# Runs the tests that need no PostgreSQL, no .chroma index and no downloaded models.
+# No secrets are used. Tests marked needs_postgres / needs_models stay on the developer laptop.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:  # the manual "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read  # read-only token: CI cannot push or change the repository
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # Dummy value: Settings needs a DATABASE_URL to start, but no selected test connects to it.
+      DATABASE_URL: postgresql+psycopg://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies (exactly as in uv.lock)
+        run: uv sync --frozen
+
+      - name: Run tests
+        run: uv run pytest -m "not needs_postgres and not needs_models" -q

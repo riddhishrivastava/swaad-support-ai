@@ -168,6 +168,7 @@ from swaad.agents.memory import postgres_saver  # noqa: E402
 from tests.test_postgres_memory import test_schema  # noqa: E402,F401  (the fixture that makes a throw-away schema)
 
 
+@pytest.mark.needs_postgres
 def test_another_program_can_wake_a_chat_saved_in_postgres(db_session: Session, test_schema: str) -> None:  # noqa: F811
     big_late_order(db_session)
     with postgres_saver(test_schema) as saver_a:  # "the customer's program"

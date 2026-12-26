@@ -16,3 +16,17 @@ evals/.cache/
 
 # pytest cache
 .pytest_cache/
+
+# Claude Code local files
+.claude/
+
+# Private career notes (never public)
+docs/private/
+
+# Local databases and Streamlit secrets
+*.sqlite
+*.db
+.streamlit/secrets.toml
+
+# Not part of this project (Copilot tool files)
+.github/modernize/

@@ -61,6 +61,7 @@ def make_graph(db_session: Session, saver: Any, script: list[AIMessage], intents
 
 # ---- The restart test (needs Postgres) -----------------------------------------------------
 
+@pytest.mark.needs_postgres
 def test_a_paused_refund_survives_a_restart(db_session: Session, test_schema: str) -> None:
     big_late_order(db_session)
     with postgres_saver(test_schema) as saver_a:  # "program 1"
@@ -82,6 +83,7 @@ def test_a_paused_refund_survives_a_restart(db_session: Session, test_schema: st
     assert done["customer_id"] == "C0007"  # the saved state came back too
 
 
+@pytest.mark.needs_postgres
 def test_the_saver_tables_are_in_their_own_schema(test_schema: str) -> None:
     from swaad.agents.memory import connection_string
 
@@ -96,6 +98,7 @@ def test_the_saver_tables_are_in_their_own_schema(test_schema: str) -> None:
     assert names.isdisjoint(Base.metadata.tables.keys())
 
 
+@pytest.mark.needs_postgres
 def test_no_warning_about_unregistered_types_with_the_allow_list(
     db_session: Session, test_schema: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -109,6 +112,7 @@ def test_no_warning_about_unregistered_types_with_the_allow_list(
     assert "Deserializing unregistered type" not in caplog.text
 
 
+@pytest.mark.needs_postgres
 def test_control_without_the_allow_list_the_warning_appears(
     db_session: Session, test_schema: str, caplog: pytest.LogCaptureFixture
 ) -> None:
